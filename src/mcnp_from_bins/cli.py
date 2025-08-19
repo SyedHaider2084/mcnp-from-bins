@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+
 import argparse
 import os
 import re
@@ -8,9 +8,8 @@ import numpy as np
 import pandas as pd
 from zipfile import ZipFile
 
-# =========================
-# CSV loaders (ZAID / fracs)
-# =========================
+#CSV loaders (ZAID Map/fracs)
+
 
 def load_zaid_map(path: str) -> Dict[int, str]:
     """
@@ -73,9 +72,9 @@ def load_fracs(path: str, allow_empty: bool = True) -> List[Tuple[int, float]]:
     return out
 
 
-# =========================
-# Composition helpers
-# =========================
+
+#Composition helpers
+
 
 def _norm(fracs: List[Tuple[int, float]]) -> Dict[int, float]:
     s = sum(m for _, m in fracs)
@@ -110,7 +109,7 @@ def GetComponentFractions(
     d = _norm(displacemediumfracs)
     n = _norm(nondisplacedfracs)
 
-    # Remaining displaceable volume (linear displacement model)
+    #Remaining displaceable volume (linear displacement model)
     v_rem = (media_porosity - concentration / fissile_density) / media_porosity if media_porosity > 0 else 1.0
     v_rem = max(0.0, min(1.0, v_rem))
 
@@ -146,9 +145,9 @@ def GetComponentFractions(
     return combined, rho
 
 
-# =========================
-# Parse x-columns from CSV
-# =========================
+
+#Parse x-columns from CSV
+
 
 def parse_x_columns(df: pd.DataFrame) -> np.ndarray:
     """Parse x-positions from CSV header. Accepts 'x=...' or raw numeric column names."""
@@ -167,9 +166,9 @@ def parse_x_columns(df: pd.DataFrame) -> np.ndarray:
     return np.array(xs)
 
 
-# =========================
-# Template mutation helpers
-# =========================
+
+#Template helpers
+
 
 def ensure_surfaces(txt: str) -> str:
     """
@@ -270,8 +269,8 @@ def AddLayer(
     right_id = 1000 + layer_idx
     cell_id  = right_id
 
-    # Surfaces: left boundary on the first layer (unless 1000 already exists),
-    # and right boundary on every layer.
+    #Surfaces: left boundary on the first layer (unless 1000 already exists),
+    #and right boundary on every layer
     surf_lines = []
     if layer_idx == 1:
         already_has_1000 = re.search(r"(?m)^\s*\*?\s*1000\b", template_text) is not None
@@ -281,7 +280,7 @@ def AddLayer(
     if surf_lines:
         template_text = insert_before("#surfacecardsend#", "\n".join(surf_lines) + "\n", template_text)
 
-    # m-card
+    #m-card
     if zaid_map is None:
         raise ValueError("Provide ZAID map {local_id: 'ZZAAA.00c'}.")
     m_lines = [f"m{cell_id} &"]
@@ -293,12 +292,12 @@ def AddLayer(
         m_lines.append(f"     {zaid_map[ii]}  {-mf:.8E}")
     template_text = insert_before("#matcardscardsend#", "\n".join(m_lines) + "\n", template_text)
 
-    # Cell line
+    #Cell line
     lat = " ".join(str(s) for s in lateral_surfaces)
     cell_line = f"{cell_id}  {cell_id}  {-combined_density:.6f} {left_id} -{right_id} {lat} imp:n=1"
     template_text = insert_before("#cellcardsend#", cell_line + "\n", template_text)
 
-    # Single ROW cell just before sentinel
+    #Single ROW cell just before sentinel
     row_line = f"{row_cell_num}  0  {right_id} {lat} imp:n=0"
     row_pattern = re.compile(rf"(?m)^\s*{row_cell_num}\s+0\b.*\n?")
     template_text = row_pattern.sub("", template_text)
@@ -323,9 +322,9 @@ def add_mt_after_mcards(txt: str, cmt_text: str = "H-H2O.40t  u-uo2.40t") -> str
     return pat.sub(repl, txt)
 
 
-# =========================
-# Concentration CSV generator
-# =========================
+
+#Concentration CSV generator
+
 
 def generate_concentration_csv(
     *,
@@ -369,9 +368,7 @@ def generate_concentration_csv(
     return csv_out
 
 
-# =========================
-# Core build
-# =========================
+#MNCP input files at every timestep
 
 def build_inputs_for_all_times(
     template_text: str,
@@ -497,9 +494,7 @@ def build_inputs_for_all_times(
     return out_pairs
 
 
-# =========================
-# Higher-level runners
-# =========================
+
 
 def run_build_from_csv(
     *,
@@ -585,13 +580,13 @@ def run_build_from_csv(
 
 
 def run_gen_build(args) -> None:
-    # 1) generate concentration CSV
+    #generate concentration CSV
     csv_path = generate_concentration_csv(
         L=args.L, De=args.De, M=args.M,
         Nx=args.Nx, Nt=args.Nt, Tmax=args.Tmax, M_terms=args.M_terms,
         csv_out=args.csv_out, quiet=args.quiet
     )
-    # 2) feed it into builder
+    #feed in builder
     run_build_from_csv(
         template_path=args.template,
         csv_path=csv_path,
@@ -614,9 +609,9 @@ def run_gen_build(args) -> None:
     )
 
 
-# =========================
+
 # CLI
-# =========================
+
 
 def add_gen_csv_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--L", type=float, required=True, help="Domain length (m)")
@@ -656,16 +651,16 @@ def main():
     p = argparse.ArgumentParser(prog="mcnp-from-bins", description="Generate concentration CSVs and/or build MCNP inputs.")
     subp = p.add_subparsers(dest="mode", required=True)
 
-    # gen-csv
+    #gen-csv
     p_csv = subp.add_parser("gen-csv", help="Generate concentration CSV only")
     add_gen_csv_args(p_csv)
 
-    # build (from existing CSV)
+    #build (from existing CSV)
     p_build = subp.add_parser("build", help="Build MCNP inputs from an existing concentration CSV")
     p_build.add_argument("--csv", required=True, help="Concentration CSV to consume (must have 'time' column)")
     add_build_common_args(p_build)
 
-    # gen-build (generate + build in one shot)
+    #gen-build (generate CSV + build MNCP input files in one shot)
     p_genbuild = subp.add_parser("gen-build", help="Generate concentration CSV and immediately build MCNP inputs")
     add_gen_csv_args(p_genbuild)
     add_build_common_args(p_genbuild)
