@@ -7,7 +7,7 @@ name = "mcnp-from-bins"
 version = "0.1.0"
 description = "Generate MCNP inputs from concentration bin CSV files."
 authors = [
-    { name = "Your Name", email = "you@example.com" }
+    { name = "Syed Muhammad Shahzaib Haider", email = "sh2084@sussex.ac.uk" }
 ]
 readme = "README.md"
 license = { text = "MIT" }
