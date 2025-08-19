@@ -2,7 +2,7 @@ Metadata-Version: 2.4
 Name: mcnp-from-bins
 Version: 0.1.0
 Summary: Generate MCNP inputs from concentration bin CSV files.
-Author-email: Your Name <you@example.com>
+Author-email: Syed Haider <sh2084@sussex.ac.uk>
 License: MIT
 Description-Content-Type: text/markdown
 Requires-Dist: numpy
