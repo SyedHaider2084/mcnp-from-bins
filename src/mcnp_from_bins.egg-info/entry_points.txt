@@ -1,0 +1,2 @@
+[console_scripts]
+mcnp-from-bins = mcnp_from_bins.cli:main

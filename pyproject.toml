@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mcnp-from-bins"
+version = "0.1.0"
+description = "Generate MCNP inputs from concentration bin CSV files."
+authors = [
+    { name = "Your Name", email = "you@example.com" }
+]
+readme = "README.md"
+license = { text = "MIT" }
+dependencies = [
+    "numpy",
+    "pandas"
+]
+
+[project.scripts]
+mcnp-from-bins = "mcnp_from_bins.cli:main"
+
