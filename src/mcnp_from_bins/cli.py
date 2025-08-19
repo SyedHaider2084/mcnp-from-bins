@@ -520,132 +520,57 @@ def build_inputs_for_all_times(
 # =========================
 
 def main():
-    p = argparse.ArgumentParser(
-        prog="mcnp-from-bins",
-        description="Generate concentration CSV via Fourier series AND build MCNP inputs at every timestep (one shot).",
-    )
+    p = argparse.ArgumentParser(prog="mcnp-from-bins")
+    subp = p.add_subparsers(dest="mode", required=True)
 
-    # ---- Physics / CSV generation ----
-    p.add_argument("--L", type=float, required=True, help="Domain length (m)")
-    p.add_argument("--De", type=float, required=True, help="Effective diffusivity (m^2/s)")
-    p.add_argument("--M", type=float, required=True, help="Total released mass per unit length (kg/m)")
-    p.add_argument("--Nx", type=int, required=True, help="Spatial bins")
-    p.add_argument("--Nt", type=int, required=True, help="Time steps")
-    p.add_argument("--Tmax", type=float, required=True, help="Total time (s)")
-    p.add_argument("--M-terms", type=int, required=True, dest="M_terms", help="Number of Fourier terms")
-    p.add_argument("--csv-out", default=None, help="Optional path to save generated CSV (default: temp file)")
+    # --- mode 1: generate CSV ---
+    p_csv = subp.add_parser("gen-csv", help="Generate concentration CSV only")
+    p_csv.add_argument("--L", type=float, required=True, help="Domain length (m)")
+    p_csv.add_argument("--De", type=float, required=True, help="Diffusion coefficient")
+    p_csv.add_argument("--M", type=float, required=True, help="Initial concentration")
+    p_csv.add_argument("--Nx", type=int, required=True, help="Grid points in space")
+    p_csv.add_argument("--Nt", type=int, required=True, help="Grid points in time")
+    p_csv.add_argument("--Tmax", type=float, required=True, help="Final time")
+    p_csv.add_argument("--M-terms", type=int, default=500, help="Series terms")
+    p_csv.add_argument("--csv-out", required=True, help="Output CSV path")
 
-    # ---- Build inputs (template + composition) ----
-    p.add_argument("--template", required=True, help="Path to MCNP template file")
-    p.add_argument("--zaid-map", required=True, help="CSV with columns: local_id,zaid")
-    p.add_argument("--fissile-fracs", required=True, help="CSV with columns: local_id,fraction")
-    p.add_argument("--displace-fracs", required=True, help="CSV with columns: local_id,fraction")
-    p.add_argument("--non-displace-fracs", required=True, help="CSV with columns: local_id,fraction (may be empty)")
+    # --- mode 2: build inputs from CSV ---
+    p_build = subp.add_parser("build", help="Build MCNP inputs from an existing CSV")
+    p_build.add_argument("--template", required=True)
+    p_build.add_argument("--csv", required=True)
+    p_build.add_argument("--zaid-map", required=True)
+    p_build.add_argument("--fissile-fracs", required=True)
+    p_build.add_argument("--displace-fracs", required=True)
+    p_build.add_argument("--non-displace-fracs", required=True)
+    p_build.add_argument("--outdir", default="mcnp_outputs")
+    p_build.add_argument("--zip-name", default="mcnp_inputs_all_times.zip")
+    # add physics args
+    p_build.add_argument("--bin-width", type=float, default=0.10)
+    p_build.add_argument("--mf-min", type=float, default=1e-12)
+    p_build.add_argument("--media-density", type=float, default=1.0)
+    p_build.add_argument("--fissile-density", type=float, default=10.5)
+    p_build.add_argument("--media-porosity", type=float, default=1.0)
 
-    # ---- Output controls ----
-    p.add_argument("--outdir", default="mcnp_outputs", help="Directory to write inputs")
-    p.add_argument("--zip-name", default="mcnp_inputs_all_times.zip", help="Final zip filename")
-
-    # ---- Spatial binning, mass handling ----
-    p.add_argument("--bin-width", type=float, default=0.10, help="Bin thickness (m)")
-    p.add_argument("--clip-neg", dest="clip_neg", action="store_true", default=True, help="Clip negatives (default)")
-    p.add_argument("--no-clip-neg", dest="clip_neg", action="store_false", help="Do not clip negatives")
-    p.add_argument("--renormalize", dest="renormalize", action="store_true", default=True, help="Renormalize mass (default)")
-    p.add_argument("--no-renormalize", dest="renormalize", action="store_false", help="Do not renormalize")
-    p.add_argument("--center-is-x0", dest="center_is_x0", action="store_true", default=True, help="Split at center (default)")
-    p.add_argument("--no-center-is-x0", dest="center_is_x0", action="store_false", help="Split at min x instead")
-    p.add_argument("--x0-override", type=float, default=None, help="Explicit x0 location (m)")
-    p.add_argument("--mf-min", type=float, default=1e-12, help="Min mass fraction to print in m-cards")
-    p.add_argument("--quiet", action="store_true", help="Reduce console output")
-
-    # ---- Densities / media ----
-    p.add_argument("--media-density", type=float, default=1.0, help="Host density (g/cc)")
-    p.add_argument("--fissile-density", type=float, default=10.5, help="Fissile density (g/cc)")
-    p.add_argument("--media-porosity", type=float, default=1.0, help="Media porosity (0..1)")
+    # --- mode 3: generate + build ---
+    p_genbuild = subp.add_parser("gen-build", help="Generate CSV and immediately build MCNP inputs")
+    # reuse args from gen-csv + build
+    for a in p_csv._actions[1:]:
+        p_genbuild._add_action(a)
+    for a in p_build._actions[1:]:
+        p_genbuild._add_action(a)
 
     args = p.parse_args()
 
-    # 1) Generate concentration CSV
-    csv_out_path = args.csv_out or os.path.join(tempfile.gettempdir(), "concentration_bins_generated.csv")
-    try:
-        generated_csv = generate_concentration_csv(
-            L=args.L, De=args.De, M=args.M, Nx=args.Nx, Nt=args.Nt,
-            Tmax=args.Tmax, M_terms=args.M_terms, csv_out=csv_out_path
-        )
-    except Exception as e:
-        print(f"ERROR while generating CSV: {e}", file=sys.stderr)
-        sys.exit(1)
-    if not args.quiet:
-        print(f"Generated CSV: {generated_csv}")
+    if args.mode == "gen-csv":
+        # call your CSV generator here
+        generate_concentration_csv(args)
+    elif args.mode == "build":
+        build_from_csv(args)
+    elif args.mode == "gen-build":
+        path = generate_concentration_csv(args)   # returns CSV filename
+        args.csv = path                           # feed into builder
+        build_from_csv(args)
 
-    # 2) Read template + composition CSVs
-    try:
-        with open(args.template, "r") as f:
-            template_text = f.read()
-    except Exception as e:
-        print(f"ERROR: unable to read template: {e}", file=sys.stderr)
-        sys.exit(1)
-
-    try:
-        zaid_map = load_zaid_map(args.zaid_map)
-        fissile_fracs = load_fracs(args.fissile_fracs, allow_empty=False)
-        displace_fracs = load_fracs(args.displace_fracs, allow_empty=False)
-        nondisp_fracs  = load_fracs(args.non_displace_fracs, allow_empty=True)
-    except Exception as e:
-        print(f"ERROR: composition CSV problem: {e}", file=sys.stderr)
-        sys.exit(1)
-
-    # 3) Read the generated concentration CSV
-    try:
-        df = pd.read_csv(generated_csv)
-    except Exception as e:
-        print(f"ERROR: unable to read generated CSV: {e}", file=sys.stderr)
-        sys.exit(1)
-
-    # 4) Build inputs for all timesteps
-    out_pairs = build_inputs_for_all_times(
-        template_text,
-        df,
-        bin_width=args.bin_width,
-        clip_neg=args.clip_neg,
-        renormalize=args.renormalize,
-        center_is_x0=args.center_is_x0,
-        x0_override=args.x0_override,
-        zaid_map=zaid_map,
-        fissilefracs=fissile_fracs,
-        displacemediumfracs=displace_fracs,
-        nondisplacedfracs=nondisp_fracs,
-        media_density=args.media_density,
-        fissile_density=args.fissile_density,
-        media_porosity=args.media_porosity,
-        lateral_surfaces=(102, -103, 104, -105),
-        world_cell_num=1000,
-        row_cell_num=999,
-        mf_min_print=args.mf_min,
-        quiet=args.quiet,
-    )
-
-    # 5) Write files + zip
-    os.makedirs(args.outdir, exist_ok=True)
-    written = []
-    for name, text in out_pairs:
-        path = os.path.join(args.outdir, name)
-        with open(path, "w") as f:
-            f.write(text)
-        written.append(path)
-
-    zip_path = os.path.join(args.outdir, args.zip_name)
-    with ZipFile(zip_path, "w") as z:
-        for path in written:
-            z.write(path, arcname=os.path.basename(path))
-
-    if not args.quiet:
-        print(f"\nWrote {len(written)} inputs to: {args.outdir}")
-        print(f"ZIP: {zip_path}")
-        if args.csv_out:
-            print(f"CSV saved to: {args.csv_out} (kept)")
-        else:
-            print(f"CSV was written to a temp file: {csv_out_path}")
 
 
 if __name__ == "__main__":
