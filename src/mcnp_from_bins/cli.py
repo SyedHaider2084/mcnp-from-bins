@@ -3,14 +3,15 @@ import argparse
 import os
 import re
 import sys
+import tempfile
 from typing import List, Tuple, Dict, Optional
 import numpy as np
 import pandas as pd
 from zipfile import ZipFile
 
-# ---------------------------------
-# CSV loaders (no hardcoding here!)
-# ---------------------------------
+# =========================
+# CSV loaders (composition)
+# =========================
 
 def load_zaid_map(path: str) -> Dict[int, str]:
     """
@@ -47,7 +48,8 @@ def load_fracs(path: str, allow_empty: bool = True) -> List[Tuple[int, float]]:
       local_id,fraction
       1,0.123
       ...
-    Returns list[(local_id, fraction)] without normalization; normalization is done later.
+    Returns list[(local_id, fraction)] without normalization; normalization
+    happens later.
     """
     try:
         df = pd.read_csv(path)
@@ -73,16 +75,15 @@ def load_fracs(path: str, allow_empty: bool = True) -> List[Tuple[int, float]]:
     return out
 
 
-# --------------------------
-# Composition helpers
-# --------------------------
+# =========================
+# Composition utils
+# =========================
 
 def _norm(fracs: List[Tuple[int, float]]) -> Dict[int, float]:
     s = sum(m for _, m in fracs)
     if s <= 0:
         return {}
     return {ii: m / s for ii, m in fracs}
-
 
 def GetComponentFractions(
     concentration: float,
@@ -115,12 +116,13 @@ def GetComponentFractions(
     v_rem = max(0.0, min(1.0, v_rem))
 
     rho_nd = media_density * sum(n.values())
-    rho_d  = media_density * sum(d.values()) * v_rem
-    rho_f  = concentration
-    rho    = rho_f + rho_nd + rho_d
+    rho_d = media_density * sum(d.values()) * v_rem
+    rho_f = concentration
+    rho = rho_f + rho_nd + rho_d
     if rho <= 0:
         return [], 0.0
 
+    # Mass contributions by local id
     mass: Dict[int, float] = {}
     for ii, mf in f.items():
         part = mf * rho_f
@@ -146,12 +148,11 @@ def GetComponentFractions(
     return combined, rho
 
 
-# --------------------------
-# PDE-based CSV generator
-# --------------------------
+# =========================
+# Concentration CSV generator
+# =========================
 
-def generate_concentration_dataframe(
-    *,
+def generate_concentration_csv(
     L: float,
     De: float,
     M: float,
@@ -159,36 +160,49 @@ def generate_concentration_dataframe(
     Nt: int,
     Tmax: float,
     M_terms: int,
-) -> pd.DataFrame:
+    csv_out: str
+) -> str:
     """
-    Generate concentration C(x,t) for a 1D slab with Neumann BCs,
-    source centered at x=0, domain [-L/2, L/2].
-    Returns DataFrame with columns: time, x=-L/2..L/2
+    Generates a CSV with columns: time, x=..., x=..., ... for x in [-L/2, L/2].
+    Source is centered at x=0 (so no (-1)^m factor).
+    Units: C ~ mass per unit length (kg/m) for the 1D model.
     """
-    x = np.linspace(-L/2.0, L/2.0, Nx + 1)
-    t = np.linspace(0.0, Tmax, Nt + 1)
+    # grid
+    x = np.linspace(-L/2, L/2, Nx + 1)
+    t = np.linspace(0, Tmax, Nt + 1)
 
-    def C_xt(x_val: float, t_val: float) -> float:
-        # Cosine series centered at 0: no (-1)^m factor
+    # Fourier cosine series solution centered at x=0
+    def C_xt(x_val, t_val):
+        # Sum m=1..M_terms of cos(2 m pi x/L) * exp(-De*(2 m pi/L)^2 t)
+        # Closed form: M/L + (2M/L) * sum(...)
         series_sum = 0.0
+        two_pi_over_L = 2.0 * np.pi / L
         for m in range(1, M_terms + 1):
-            k = 2.0 * np.pi * m / L
-            series_sum += np.cos(k * x_val) * np.exp(-De * (k*k) * t_val)
-        return M/L + (2.0 * M / L) * series_sum
+            k = two_pi_over_L * m
+            series_sum += np.cos(k * x_val) * np.exp(-De * (k ** 2) * t_val)
+        return M / L + (2.0 * M / L) * series_sum
 
+    # evaluate
     C_vals = np.zeros((Nt + 1, Nx + 1), dtype=float)
     for i, ti in enumerate(t):
-        for j, xj in enumerate(x):
-            C_vals[i, j] = C_xt(xj, ti)
+        # vectorized across x helps a bit
+        k_vals = 2.0 * np.pi * np.arange(1, M_terms + 1) / L
+        # C(x, t) = M/L + 2M/L * sum_m cos(k_m x) e^{-De k_m^2 t}
+        expo = np.exp(-De * (k_vals ** 2) * ti)  # shape (M_terms,)
+        cos_mat = np.cos(np.outer(x, k_vals))    # shape (Nx+1, M_terms)
+        C_vals[i, :] = M / L + (2.0 * M / L) * (cos_mat @ expo)
 
+    # write CSV
     df = pd.DataFrame(C_vals, columns=[f"x={xi:.6f}" for xi in x])
     df.insert(0, "time", t)
-    return df
+    os.makedirs(os.path.dirname(csv_out) or ".", exist_ok=True)
+    df.to_csv(csv_out, index=False)
+    return csv_out
 
 
-# --------------------------
-# Concentration CSV parsing
-# --------------------------
+# =========================
+# CSV parsing of concentration grid
+# =========================
 
 def parse_x_columns(df: pd.DataFrame) -> np.ndarray:
     """Parse x-positions from CSV header. Accepts 'x=...' or raw numeric column names."""
@@ -207,9 +221,9 @@ def parse_x_columns(df: pd.DataFrame) -> np.ndarray:
     return np.array(xs)
 
 
-# --------------------------
+# =========================
 # Template mutation helpers
-# --------------------------
+# =========================
 
 def ensure_surfaces(txt: str) -> str:
     """
@@ -263,12 +277,15 @@ def sanitize_materials_area(txt: str) -> str:
         for line in lines.splitlines():
             if re.match(r"^\s*m\d+\s*&", line, flags=re.I):
                 in_mcard = True
-                out.append(line); continue
+                out.append(line)
+                continue
             if re.match(r"^\s*[A-Za-z]", line) and not line.strip().startswith("m"):
                 in_mcard = False
-                out.append(line); continue
+                out.append(line)
+                continue
             if re.match(r"^\s*C", line):
-                out.append(line); continue
+                out.append(line)
+                continue
             if re.match(r"^\s*\d{5}\.\d{2}[a-z]\s+-", line):
                 out.append("C " + line)
             else:
@@ -306,11 +323,12 @@ def AddLayer(
     def fnum(v: float) -> str:
         return f"{v:.{fmt_digits}f}" if 1e-3 <= abs(v) < 1e4 else f"{v:.6E}"
 
-    left_id  = 1000 + layer_idx - 1
+    left_id = 1000 + layer_idx - 1
     right_id = 1000 + layer_idx
-    cell_id  = right_id
+    cell_id = right_id
 
-    # Surfaces
+    # Surfaces: left boundary on the first layer (unless 1000 already exists),
+    # and right boundary on every layer.
     surf_lines = []
     if layer_idx == 1:
         already_has_1000 = re.search(r"(?m)^\s*\*?\s*1000\b", template_text) is not None
@@ -332,12 +350,12 @@ def AddLayer(
         m_lines.append(f"     {zaid_map[ii]}  {-mf:.8E}")
     template_text = insert_before("#matcardscardsend#", "\n".join(m_lines) + "\n", template_text)
 
-    # cell
+    # Cell line
     lat = " ".join(str(s) for s in lateral_surfaces)
     cell_line = f"{cell_id}  {cell_id}  {-combined_density:.6f} {left_id} -{right_id} {lat} imp:n=1"
     template_text = insert_before("#cellcardsend#", cell_line + "\n", template_text)
 
-    # ROW cell
+    # Single ROW cell just before sentinel
     row_line = f"{row_cell_num}  0  {right_id} {lat} imp:n=0"
     row_pattern = re.compile(rf"(?m)^\s*{row_cell_num}\s+0\b.*\n?")
     template_text = row_pattern.sub("", template_text)
@@ -362,9 +380,9 @@ def add_mt_after_mcards(txt: str, cmt_text: str = "H-H2O.40t  u-uo2.40t") -> str
     return pat.sub(repl, txt)
 
 
-# --------------------------
-# Build core
-# --------------------------
+# =========================
+# Core build
+# =========================
 
 def build_inputs_for_all_times(
     template_text: str,
@@ -388,6 +406,9 @@ def build_inputs_for_all_times(
     mf_min_print: float,
     quiet: bool,
 ) -> List[Tuple[str, str]]:
+    """
+    Returns list of (filename, filetext) for each time row in df.
+    """
     # Prepare template
     template_text = ensure_surfaces(template_text)
     template_text = sanitize_materials_area(template_text)
@@ -407,10 +428,13 @@ def build_inputs_for_all_times(
     for idx, t_actual in enumerate(times):
         if not quiet:
             print(f"[t={t_actual:.6f}s] building…")
+        # fresh template for this time
         txt = template_original
 
+        # row’s concentrations, ordered by x
         C_row = df.iloc[idx][x_cols].values.astype(float)[order]
 
+        # symmetry cut
         x = x_vals
         x0 = (x[0] + x[-1]) / 2.0 if (center_is_x0 and x0_override is None) else (
             x0_override if x0_override is not None else x[0]
@@ -421,6 +445,7 @@ def build_inputs_for_all_times(
         xR = x[mask_right]
         CR = C_row[mask_right]
 
+        # clip + renormalize on right half
         mass_half_before = np.trapezoid(CR, xR)
         if clip_neg:
             CR = np.clip(CR, 0.0, None)
@@ -428,13 +453,15 @@ def build_inputs_for_all_times(
         if renormalize and mass_half_after > 0:
             CR *= (mass_half_before / mass_half_after)
 
+        # bins
         x_min, x_max = xR[0], xR[-1]
         edges = np.arange(x_min, x_max + 1e-12, bin_width)
         if edges[-1] < x_max - 1e-12:
             edges = np.append(edges, x_max)
-        lefts  = edges[:-1]
+        lefts = edges[:-1]
         rights = edges[1:]
 
+        # average concentration in each bin
         c_bins = []
         for xl, xr in zip(lefts, rights):
             sel = (xR >= xl) & (xR <= xr)
@@ -446,6 +473,7 @@ def build_inputs_for_all_times(
         c_bins = np.array(c_bins, dtype=float)
         c_bins = np.clip(c_bins, 0.0, None)
 
+        # build
         layer_count = 0
         for k, (xl, xr, conc) in enumerate(zip(lefts, rights, c_bins), start=1):
             mix, rho = GetComponentFractions(
@@ -473,6 +501,7 @@ def build_inputs_for_all_times(
             )
             layer_count += 1
 
+        # tidy + mt lines + remove sentinels
         txt = re.sub(r"\n{3,}", "\n\n", txt)
         txt = add_mt_after_mcards(txt, "H-H2O.40t  u-uo2.40t")
         txt = re.sub(r"(?m)^#(?:cellcardsend|surfacecardsend|matcardscardsend)#.*\n?", "", txt)
@@ -486,20 +515,38 @@ def build_inputs_for_all_times(
     return out_pairs
 
 
-# --------------------------
-# CLI
-# --------------------------
+# =========================
+# One-shot CLI: gen CSV + build
+# =========================
 
-def add_common_build_args(p: argparse.ArgumentParser) -> None:
+def main():
+    p = argparse.ArgumentParser(
+        prog="mcnp-from-bins",
+        description="Generate concentration CSV via Fourier series AND build MCNP inputs at every timestep (one shot).",
+    )
+
+    # ---- Physics / CSV generation ----
+    p.add_argument("--L", type=float, required=True, help="Domain length (m)")
+    p.add_argument("--De", type=float, required=True, help="Effective diffusivity (m^2/s)")
+    p.add_argument("--M", type=float, required=True, help="Total released mass per unit length (kg/m)")
+    p.add_argument("--Nx", type=int, required=True, help="Spatial bins")
+    p.add_argument("--Nt", type=int, required=True, help="Time steps")
+    p.add_argument("--Tmax", type=float, required=True, help="Total time (s)")
+    p.add_argument("--M-terms", type=int, required=True, dest="M_terms", help="Number of Fourier terms")
+    p.add_argument("--csv-out", default=None, help="Optional path to save generated CSV (default: temp file)")
+
+    # ---- Build inputs (template + composition) ----
     p.add_argument("--template", required=True, help="Path to MCNP template file")
-    p.add_argument("--outdir", default="mcnp_outputs", help="Directory to write inputs")
-    p.add_argument("--zip-name", default="mcnp_inputs_all_times.zip", help="Final zip filename")
-
     p.add_argument("--zaid-map", required=True, help="CSV with columns: local_id,zaid")
     p.add_argument("--fissile-fracs", required=True, help="CSV with columns: local_id,fraction")
     p.add_argument("--displace-fracs", required=True, help="CSV with columns: local_id,fraction")
     p.add_argument("--non-displace-fracs", required=True, help="CSV with columns: local_id,fraction (may be empty)")
 
+    # ---- Output controls ----
+    p.add_argument("--outdir", default="mcnp_outputs", help="Directory to write inputs")
+    p.add_argument("--zip-name", default="mcnp_inputs_all_times.zip", help="Final zip filename")
+
+    # ---- Spatial binning, mass handling ----
     p.add_argument("--bin-width", type=float, default=0.10, help="Bin thickness (m)")
     p.add_argument("--clip-neg", dest="clip_neg", action="store_true", default=True, help="Clip negatives (default)")
     p.add_argument("--no-clip-neg", dest="clip_neg", action="store_false", help="Do not clip negatives")
@@ -511,28 +558,51 @@ def add_common_build_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--mf-min", type=float, default=1e-12, help="Min mass fraction to print in m-cards")
     p.add_argument("--quiet", action="store_true", help="Reduce console output")
 
+    # ---- Densities / media ----
     p.add_argument("--media-density", type=float, default=1.0, help="Host density (g/cc)")
     p.add_argument("--fissile-density", type=float, default=10.5, help="Fissile density (g/cc)")
     p.add_argument("--media-porosity", type=float, default=1.0, help="Media porosity (0..1)")
 
+    args = p.parse_args()
 
-def add_generator_args(p: argparse.ArgumentParser) -> None:
-    p.add_argument("--L", type=float, default=10.0, help="Domain length L (m)")
-    p.add_argument("--De", type=float, default=0.10, help="Effective diffusivity (m^2/s)")
-    p.add_argument("--M", type=float, default=1.0, help="Total released mass (kg/m^2)")
-    p.add_argument("--Nx", type=int, default=1000, help="Number of spatial bins")
-    p.add_argument("--Nt", type=int, default=50, help="Number of time steps")
-    p.add_argument("--Tmax", type=float, default=0.1, help="Total time (s)")
-    p.add_argument("--M-terms", dest="M_terms", type=int, default=500, help="Number of Fourier terms")
+    # 1) Generate concentration CSV
+    csv_out_path = args.csv_out or os.path.join(tempfile.gettempdir(), "concentration_bins_generated.csv")
+    try:
+        generated_csv = generate_concentration_csv(
+            L=args.L, De=args.De, M=args.M, Nx=args.Nx, Nt=args.Nt,
+            Tmax=args.Tmax, M_terms=args.M_terms, csv_out=csv_out_path
+        )
+    except Exception as e:
+        print(f"ERROR while generating CSV: {e}", file=sys.stderr)
+        sys.exit(1)
+    if not args.quiet:
+        print(f"Generated CSV: {generated_csv}")
 
+    # 2) Read template + composition CSVs
+    try:
+        with open(args.template, "r") as f:
+            template_text = f.read()
+    except Exception as e:
+        print(f"ERROR: unable to read template: {e}", file=sys.stderr)
+        sys.exit(1)
 
-def run_build_from_df(args, template_text: str, df: pd.DataFrame) -> None:
-    # Load composition CSVs
-    zaid_map       = load_zaid_map(args.zaid_map)
-    fissile_fracs  = load_fracs(args.fissile_fracs, allow_empty=False)
-    displace_fracs = load_fracs(args.displace_fracs, allow_empty=False)
-    nondisp_fracs  = load_fracs(args.non_displace_fracs, allow_empty=True)
+    try:
+        zaid_map = load_zaid_map(args.zaid_map)
+        fissile_fracs = load_fracs(args.fissile_fracs, allow_empty=False)
+        displace_fracs = load_fracs(args.displace_fracs, allow_empty=False)
+        nondisp_fracs  = load_fracs(args.non_displace_fracs, allow_empty=True)
+    except Exception as e:
+        print(f"ERROR: composition CSV problem: {e}", file=sys.stderr)
+        sys.exit(1)
 
+    # 3) Read the generated concentration CSV
+    try:
+        df = pd.read_csv(generated_csv)
+    except Exception as e:
+        print(f"ERROR: unable to read generated CSV: {e}", file=sys.stderr)
+        sys.exit(1)
+
+    # 4) Build inputs for all timesteps
     out_pairs = build_inputs_for_all_times(
         template_text,
         df,
@@ -555,6 +625,7 @@ def run_build_from_df(args, template_text: str, df: pd.DataFrame) -> None:
         quiet=args.quiet,
     )
 
+    # 5) Write files + zip
     os.makedirs(args.outdir, exist_ok=True)
     written = []
     for name, text in out_pairs:
@@ -571,53 +642,15 @@ def run_build_from_df(args, template_text: str, df: pd.DataFrame) -> None:
     if not args.quiet:
         print(f"\nWrote {len(written)} inputs to: {args.outdir}")
         print(f"ZIP: {zip_path}")
-
-
-def main():
-    p = argparse.ArgumentParser(prog="mcnp-from-bins")
-    sub = p.add_subparsers(dest="cmd", required=True)
-
-    # (a) generate CSV
-    p_csv = sub.add_parser("gen-csv", help="Generate concentration CSV only")
-    p_csv.add_argument("--L", type=float, required=True)
-    p_csv.add_argument("--De", type=float, required=True)
-    p_csv.add_argument("--M", type=float, required=True)
-    p_csv.add_argument("--Nx", type=int, required=True)
-    p_csv.add_argument("--Nt", type=int, required=True)
-    p_csv.add_argument("--Tmax", type=float, required=True)
-    p_csv.add_argument("--M-terms", type=int, required=True)
-    p_csv.add_argument("--csv-out", required=True)
-
-    # (b) build inputs
-    p_build = sub.add_parser("build", help="Build MCNP inputs from CSV")
-    p_build.add_argument("--template", required=True)
-    p_build.add_argument("--csv", required=True)
-    p_build.add_argument("--zaid-map", required=True)
-    p_build.add_argument("--fissile-fracs", required=True)
-    p_build.add_argument("--displace-fracs", required=True)
-    p_build.add_argument("--non-displace-fracs", required=True)
-    # … add rest of your options …
-
-    # (c) gen-build
-    p_genbuild = sub.add_parser("gen-build", help="Generate CSV and build MCNP inputs")
-    # include both CSV-gen args and build args here
-
-    args = p.parse_args()
-
-    if args.cmd == "gen-csv":
-        # call your Fourier series generator, write args.csv_out
-        pass
-    elif args.cmd == "build":
-        # your existing build_inputs_for_all_times pipeline
-        pass
-    elif args.cmd == "gen-build":
-        # first call CSV generator, then call build
-        pass
-
+        if args.csv_out:
+            print(f"CSV saved to: {args.csv_out} (kept)")
+        else:
+            print(f"CSV was written to a temp file: {csv_out_path}")
 
 
 if __name__ == "__main__":
     main()
+
 
 
 
