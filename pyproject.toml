@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "mcnp-from-bins"
 version = "0.1.0"
-description = "Generate MCNP inputs from concentration bin CSV files."
+description = "Generate MCNP inputs from generated 1-D point-source concentration bin CSV files"
 authors = [
     { name = "Syed Muhammad Shahzaib Haider", email = "sh2084@sussex.ac.uk" }
 ]
