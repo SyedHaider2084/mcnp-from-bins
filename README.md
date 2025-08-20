@@ -1,4 +1,4 @@
-**mcnp-from-bins
+mcnp-from-bins
 
 Generate a 1D concentration grid over time and turn every timestep into a layered MCNP input deck — all from the command line.
 
@@ -361,8 +361,6 @@ Check unit consistency and consider --clip-neg (default) to remove tiny negative
 
 Contributing
 
-PRs welcome. Python ≥ 3.10. Core deps: numpy, pandas.
+ Python ≥ 3.10. Core deps: numpy, pandas.
 
-License
 
-MIT (see LICENSE).**
