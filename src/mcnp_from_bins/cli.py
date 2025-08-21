@@ -655,12 +655,12 @@ def main():
     p_csv = subp.add_parser("gen-csv", help="Generate concentration CSV only")
     add_gen_csv_args(p_csv)
 
-    #build (from existing CSV)
+    #build from existing CSV
     p_build = subp.add_parser("build", help="Build MCNP inputs from an existing concentration CSV")
     p_build.add_argument("--csv", required=True, help="Concentration CSV to consume (must have 'time' column)")
     add_build_common_args(p_build)
 
-    #gen-build (generate CSV + build MNCP input files in one shot)
+    #gen-build(generate CSV + build MNCP input files in one go)
     p_genbuild = subp.add_parser("gen-build", help="Generate concentration CSV and immediately build MCNP inputs")
     add_gen_csv_args(p_genbuild)
     add_build_common_args(p_genbuild)
