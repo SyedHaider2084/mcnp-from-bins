@@ -697,12 +697,12 @@ def add_build_common_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--no-center-is-x0", dest="center_is_x0", action="store_false", help="Split at min x instead")
     p.add_argument("--x0-override", type=float, default=None, help="Explicit x0 location (m)")
     p.add_argument("--quiet", action="store_true", help="Reduce console output")
-    p.add_argument("--add-terminal-layer", action="store_true",
+    p.add_argument("--add_terminal_layer", action="store_true",
                help="Append one extra layer after the last bin.")
-    p.add_argument("--terminal-right", type=float, default=None,
+    p.add_argument("--terminal_right", type=float, default=None,
                help="Absolute x of the extra layer’s right surface (same units as L). "
                     "If omitted, uses one more bin of the last width.")
-    p.add_argument("--terminal-conc", type=float, default=0.0,
+    p.add_argument("--terminal_conc", type=float, default=0.0,
                help="Concentration to assign to the extra layer (e.g., 0 for host-only).")
 
 
