@@ -393,7 +393,7 @@ def build_inputs_for_all_times(
     quiet: bool,
     add_terminal_layer: bool = False,
     terminal_right: Optional[float] = None,
-    terminal_conc: Optional[float] = None,,
+    terminal_conc: Optional[float] = None,
 ) -> List[Tuple[str, str]]:
     """
     Returns list of (filename, filetext) for each time row in df.
