@@ -300,7 +300,7 @@ def AddLayer(
 
     thickness_cm = max(0.0, x_right_cm - x_left_cm)          # cm
     areal_mass_total = max(0.0, float(combined_density)) * thickness_cm   # (g/cc)*cm = g/cm^2
-s
+
     #fissile areal mas
     fiss_str = ""
     if fissile_conc_gcc is not None:
