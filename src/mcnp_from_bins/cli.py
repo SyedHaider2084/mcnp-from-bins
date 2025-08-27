@@ -559,6 +559,9 @@ def run_build_from_csv(
     center_is_x0: bool,
     x0_override: Optional[float],
     quiet: bool,
+    add_terminal_layer: bool = False,
+    terminal_right: Optional[float] = None,
+    terminal_conc: float = 0.0,
 ) -> None:
     try:
         with open(template_path, "r") as f:
@@ -651,6 +654,9 @@ def run_gen_build(args) -> None:
         center_is_x0=args.center_is_x0,
         x0_override=args.x0_override,
         quiet=args.quiet,
+        add_terminal_layer: bool = False,
+        terminal_right: Optional[float] = None,
+        terminal_conc: float = 0.0,
     )
 
 
@@ -748,6 +754,9 @@ def main():
             center_is_x0=args.center_is_x0,
             x0_override=args.x0_override,
             quiet=args.quiet,
+            add_terminal_layer: bool = False,
+            terminal_right: Optional[float] = None,
+            terminal_conc: float = 0.0,
         )
         return
 
