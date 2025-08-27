@@ -270,7 +270,7 @@ def AddLayer(
     right_id = 1000 + layer_idx
     cell_id  = right_id
 
-    # --- Surfaces (write in cm if template uses cm) ---
+    #Surfaces (write in cm if template uses cm)
     x_left_cm  = float(x_left)  * x_to_cm
     x_right_cm = float(x_right) * x_to_cm
 
@@ -283,7 +283,7 @@ def AddLayer(
     if surf_lines:
         template_text = insert_before("#surfacecardsend#", "\n".join(surf_lines) + "\n", template_text)
 
-    # --- m-card ---
+    #m-card
     if zaid_map is None:
         raise ValueError("Provide ZAID map {local_id: 'ZZAAA.00c'}.")
     m_lines = [f"m{cell_id} &"]
@@ -295,13 +295,13 @@ def AddLayer(
         m_lines.append(f"     {zaid_map[ii]}  {-mf:.8E}")
     template_text = insert_before("#matcardscardsend#", "\n".join(m_lines) + "\n", template_text)
 
-    # --- Cell line + areal mass (g/cm^2) ---
+    #Cell line + areal mass (g/cm^2) 
     lat = " ".join(str(s) for s in lateral_surfaces)
 
     thickness_cm = max(0.0, x_right_cm - x_left_cm)          # cm
     areal_mass_total = max(0.0, float(combined_density)) * thickness_cm   # (g/cc)*cm = g/cm^2
-
-    # Optional: also print fissile areal mass if concentration is provided (g/cc)
+s
+    #fissile areal mas
     fiss_str = ""
     if fissile_conc_gcc is not None:
         fiss_areal = max(0.0, float(fissile_conc_gcc)) * thickness_cm     # g/cm^2
