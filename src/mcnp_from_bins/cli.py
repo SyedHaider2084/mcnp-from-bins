@@ -393,7 +393,7 @@ def build_inputs_for_all_times(
     quiet: bool,
     add_terminal_layer: bool = False,
     terminal_right: Optional[float] = None,
-    terminal_conc: float = 0.0,
+    terminal_conc: Optional[float] = None,,
 ) -> List[Tuple[str, str]]:
     """
     Returns list of (filename, filetext) for each time row in df.
@@ -561,7 +561,7 @@ def run_build_from_csv(
     quiet: bool,
     add_terminal_layer: bool = False,
     terminal_right: Optional[float] = None,
-    terminal_conc: float = 0.0,
+    terminal_conc: Optional[float] = None,
 ) -> None:
     try:
         with open(template_path, "r") as f:
@@ -603,9 +603,9 @@ def run_build_from_csv(
         world_cell_num=1000, row_cell_num=999,
         mf_min_print=mf_min,
         quiet=quiet,
-        add_terminal_layer=args.add_terminal_layer,
-        terminal_right=args.terminal_right,
-        terminal_conc=args.terminal_conc,
+        add_terminal_layer=add_terminal_layer,
+        terminal_right=terminal_right,
+        terminal_conc=terminal_conc,
 )
 
 
@@ -654,9 +654,10 @@ def run_gen_build(args) -> None:
         center_is_x0=args.center_is_x0,
         x0_override=args.x0_override,
         quiet=args.quiet,
-        add_terminal_layer: bool = False,
-        terminal_right: Optional[float] = None,
-        terminal_conc: float = 0.0,
+        add_terminal_layer=args.add_terminal_layer,
+        terminal_right=args.terminal_right,
+        terminal_conc=args.terminal_conc,
+
     )
 
 
@@ -754,9 +755,10 @@ def main():
             center_is_x0=args.center_is_x0,
             x0_override=args.x0_override,
             quiet=args.quiet,
-            add_terminal_layer: bool = False,
-            terminal_right: Optional[float] = None,
-            terminal_conc: float = 0.0,
+            add_terminal_layer=args.add_terminal_layer,
+            terminal_right=args.terminal_right,
+            terminal_conc=args.terminal_conc,
+
         )
         return
 
