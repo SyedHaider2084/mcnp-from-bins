@@ -391,6 +391,9 @@ def build_inputs_for_all_times(
     row_cell_num: int,
     mf_min_print: float,
     quiet: bool,
+    add_terminal_layer: bool = False,
+    terminal_right: Optional[float] = None,
+    terminal_conc: float = 0.0,
 ) -> List[Tuple[str, str]]:
     """
     Returns list of (filename, filetext) for each time row in df.
@@ -481,6 +484,46 @@ def build_inputs_for_all_times(
             )
             layer_count += 1
 
+        
+        last_idx = layer_count
+
+        if add_terminal_layer:
+            if layer_count == 0:
+                raise ValueError("No layers were generated; cannot append a terminal layer.")
+            x_left_extra = rights[-1]
+            # default: same thickness as the last bin
+            last_width = rights[-1] - lefts[-1]
+            x_right_extra = terminal_right if terminal_right is not None else (x_left_extra + last_width)
+            if x_right_extra <= x_left_extra:
+                raise ValueError("terminal_right must be > last right surface.")
+
+            mix_extra, rho_extra = GetComponentFractions(
+                concentration=float(terminal_conc),
+                fissilefracs=fissilefracs,
+                displacemediumfracs=displacemediumfracs,
+                nondisplacedfracs=nondisplacedfracs,
+                media_density=media_density,
+                fissile_density=fissile_density,
+                media_porosity=media_porosity,
+                mf_min=mf_min_print,
+            )
+
+            txt = AddLayer(
+                txt,
+                layer_idx=last_idx + 1,           # e.g., 1051
+                x_left=float(x_left_extra),
+                x_right=float(x_right_extra),      # e.g., 105.0 if you want a long buffer
+                combined_mass_fracs=mix_extra,
+                combined_density=rho_extra,
+                lateral_surfaces=lateral_surfaces,
+                world_cell_num=world_cell_num,
+                row_cell_num=row_cell_num,         # ROW cell will now use the new right_id
+                zaid_map=zaid_map,
+                mf_min_print=mf_min_print,
+            )
+            layer_count += 1
+
+
         txt = re.sub(r"\n{3,}", "\n\n", txt)
         txt = add_mt_after_mcards(txt, "H-H2O.40t  u-uo2.40t")
         txt = re.sub(r"(?m)^#(?:cellcardsend|surfacecardsend|matcardscardsend)#.*\n?", "", txt)
@@ -538,10 +581,9 @@ def run_build_from_csv(
     except Exception as e:
         print(f"ERROR: composition CSV problem: {e}", file=sys.stderr)
         sys.exit(1)
-
+        
     pairs = build_inputs_for_all_times(
-        template_text,
-        df,
+        template_text,df,
         bin_width=bin_width,
         clip_neg=clip_neg,
         renormalize=renormalize,
@@ -555,11 +597,14 @@ def run_build_from_csv(
         fissile_density=fissile_density,
         media_porosity=media_porosity,
         lateral_surfaces=(102, -103, 104, -105),
-        world_cell_num=1000,
-        row_cell_num=999,
+        world_cell_num=1000, row_cell_num=999,
         mf_min_print=mf_min,
         quiet=quiet,
-    )
+        add_terminal_layer=args.add_terminal_layer,
+        terminal_right=args.terminal_right,
+        terminal_conc=args.terminal_conc,
+)
+
 
     os.makedirs(outdir, exist_ok=True)
     written = []
@@ -645,6 +690,14 @@ def add_build_common_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--no-center-is-x0", dest="center_is_x0", action="store_false", help="Split at min x instead")
     p.add_argument("--x0-override", type=float, default=None, help="Explicit x0 location (m)")
     p.add_argument("--quiet", action="store_true", help="Reduce console output")
+    p.add_argument("--add-terminal-layer", action="store_true",
+               help="Append one extra layer after the last bin.")
+    p.add_argument("--terminal-right", type=float, default=None,
+               help="Absolute x of the extra layer’s right surface (same units as L). "
+                    "If omitted, uses one more bin of the last width.")
+    p.add_argument("--terminal-conc", type=float, default=0.0,
+               help="Concentration to assign to the extra layer (e.g., 0 for host-only).")
+
 
 
 def main():
