@@ -237,29 +237,6 @@ def sanitize_materials_area(txt: str) -> str:
     new_block = comment_headerless(block)
     return txt[:s] + new_block + txt[e:]
 
-def _cross_section_area_from_template(template_text: str,
-                                      lateral_surfaces: Tuple[int, int, int, int]) -> float:
-    """
-    Return the cross-sectional area (Δy * Δz) for the slab, inferred from the
-    PY and PZ planes referenced in `lateral_surfaces`. Units follow whatever the
-    surface cards use (MCNP default is cm), so the result is in those^2.
-    """
-    ids = [abs(s) for s in lateral_surfaces]
-    axes: Dict[str, List[float]] = {}
-    for sid in ids:
-        m = re.search(rf"(?m)^\s*\*?\s*{sid}\s+P([XYZ])\s+([+\-0-9.Ee]+)", template_text)
-        if not m:
-            raise ValueError(f"Could not find surface {sid} to compute cross-section area.")
-        axis = m.group(1).upper()
-        val = float(m.group(2))
-        axes.setdefault(axis, []).append(val)
-
-    if "Y" not in axes or "Z" not in axes or len(axes["Y"]) < 2 or len(axes["Z"]) < 2:
-        raise ValueError("Need two PY and two PZ planes to compute cross-section area.")
-
-    dy = abs(max(axes["Y"]) - min(axes["Y"]))
-    dz = abs(max(axes["Z"]) - min(axes["Z"]))
-    return dy * dz  # (length units)^2
 
 def AddLayer(
     template_text: str,
@@ -320,11 +297,8 @@ def AddLayer(
     lat = " ".join(str(s) for s in lateral_surfaces)
 
     #thickness and cross-sectional area
-    thickness = float(x_right) - float(x_left)          #length units(cm if using MCNP defaults)
-    area = _cross_section_area_from_template(template_text, lateral_surfaces)  #(length units)^2
-    volume_cc = area * thickness                         #(length units)^3; cm^3 if inputs are cm
-
-    mass_g = max(0.0, float(combined_density)) * volume_cc  # g/cc * cc -> g
+    thickness = float(x_right) - float(x_left)          #length units(cm if using MCNP defaults0
+    mass_g = max(0.0, float(combined_density)) * thickness  # aerial mass
 
     cell_line = (
         f"{cell_id}  {cell_id}  {-combined_density:.6f} "
