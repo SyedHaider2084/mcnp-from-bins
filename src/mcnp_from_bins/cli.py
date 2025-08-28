@@ -309,7 +309,7 @@ def AddLayer(
     cell_line = (
         f"{cell_id}  {cell_id}  {-combined_density:.6f} "
         f"{left_id} -{right_id} {lat} imp:n=1"
-        f"      $areal_mass:{fnum(areal_mass_total)} g/cm^2{fiss_str}"
+        f"      ${fiss_str}"
     )
     template_text = insert_before("#cellcardsend#", cell_line + "\n", template_text)
 
