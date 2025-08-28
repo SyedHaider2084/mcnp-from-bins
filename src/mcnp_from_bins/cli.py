@@ -303,8 +303,8 @@ def AddLayer(
 
     fiss_str = ""
     if fissile_mass_fraction is not None:
-        fiss_areal = max(0.0, float(combined_density) * float(fissile_mass_fraction)) * thickness_cm
-        fiss_str = f"  $fiss_areal:{fnum(fiss_areal)} g/cm^2"
+         #fiss_areal = max(0.0, float(combined_density) * float(fissile_mass_fraction)) * thickness_cm
+        fiss_str = f"  $fiss_areal:{fnum(fissile_mass_fraction)} g/cm^2"
 
     cell_line = (
         f"{cell_id}  {cell_id}  {-combined_density:.6f} "
