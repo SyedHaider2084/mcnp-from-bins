@@ -615,7 +615,7 @@ def build_inputs_for_all_times(
     x_to_cm = 1.0     # meters -> cm. If your CSV x is already in cm, use 1.0
     conc_to_gcc = 1  # kg/m^3 -> g/cc. If your CSV conc is already g/cc, use 1.0
 
-fissile_ids = {ii for ii, _ in fissilefracs}
+    fissile_ids = {ii for ii, _ in fissilefracs}
 
     if "time" not in df.columns:
         raise ValueError("CSV must have a 'time' column.'")
