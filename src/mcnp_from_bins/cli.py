@@ -870,8 +870,8 @@ def run_gen_build(args) -> None:
         add_terminal_layer=args.add_terminal_layer,
         terminal_right=args.terminal_right,
         terminal_conc=args.terminal_conc,
-        x_to_cm_for_surfaces=100.0,   # CSV x is in meters from the generator
-        conc_to_gcc=0.001,            # CSV conc is in kg/m^3 from the generator
+        x_to_cm_for_surfaces=1.0,   # CSV x is in meters from the generator
+        conc_to_gcc=1,            # CSV conc is in kg/m^3 from the generator
     )
 
 
