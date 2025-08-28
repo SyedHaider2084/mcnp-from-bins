@@ -734,7 +734,9 @@ def build_inputs_for_all_times(
                 media_porosity=media_porosity,
                 mf_min=mf_min_print,
             )
-            f_fiss = sum(mf for ii, mf in mix if ii in fissile_ids)
+                # TRUE fissile mass fraction: rho_fiss / rho_mix
+            f_fiss = (conc_gcc / rho) if rho > 0 else 0.0
+            f_fiss = max(0.0, min(1.0, f_fiss))
             txt = AddLayer(
                 txt,
                 layer_idx=k,
