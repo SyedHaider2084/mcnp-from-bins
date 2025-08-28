@@ -236,6 +236,44 @@ def sanitize_materials_area(txt: str) -> str:
 
     new_block = comment_headerless(block)
     return txt[:s] + new_block + txt[e:]
+# set these to suit your units:
+x_to_cm = 1.0     # meters -> cm. If your CSV x is already in cm, use 1.0
+conc_to_gcc = 1  # kg/m^3 -> g/cc. If your CSV conc is already g/cc, use 1.0
+
+fissile_ids = {ii for ii, _ in fissilefracs}
+...
+for k, (xl, xr, conc_csv_units) in enumerate(zip(lefts, rights, c_bins), start=1):
+    conc_gcc = float(conc_csv_units) * conc_to_gcc
+
+    mix, rho = GetComponentFractions(
+        concentration=conc_gcc,
+        fissilefracs=fissilefracs,
+        displacemediumfracs=displacemediumfracs,
+        nondisplacedfracs=nondisplacedfracs,
+        media_density=media_density,
+        fissile_density=fissile_density,
+        media_porosity=media_porosity,
+        mf_min=mf_min_print,
+    )
+
+    # fissile mass fraction from the final mixture:
+    f_fiss = sum(mf for ii, mf in mix if ii in fissile_ids)
+
+    txt = AddLayer(
+        txt,
+        layer_idx=k,
+        x_left=float(xl),
+        x_right=float(xr),
+        combined_mass_fracs=mix,
+        combined_density=rho,
+        lateral_surfaces=lateral_surfaces,
+        world_cell_num=world_cell_num,
+        row_cell_num=row_cell_num,
+        zaid_map=zaid_map,
+        mf_min_print=mf_min_print,
+        x_to_cm=x_to_cm,
+        fissile_mass_fraction=f_fiss,   # << here
+    )
 
 def AddLayer(
     template_text: str,
@@ -297,20 +335,18 @@ def AddLayer(
 
     #Cell line + areal mass (g/cm^2) 
     lat = " ".join(str(s) for s in lateral_surfaces)
+    thickness_cm = max(0.0, x_right_cm - x_left_cm)                # cm
 
-    thickness_cm = max(0.0, x_right_cm - x_left_cm)          # cm
-    areal_mass_total = max(0.0, float(combined_density)) * thickness_cm   # (g/cc)*cm = g/cm^2
-
-    #fissile areal mas
+    areal_mass_total = max(0.0, float(combined_density)) * thickness_cm         # g/cc * cm = g/cm^2
     fiss_str = ""
-    if fissile_conc_gcc is not None:
-        fiss_areal = max(0.0, float(fissile_conc_gcc)) * thickness_cm     # g/cm^2
+    if fissile_mass_fraction is not None:
+        fiss_areal = max(0.0, float(combined_density) * float(fissile_mass_fraction)) * thickness_cm
         fiss_str = f"  $fiss_areal:{fnum(fiss_areal)} g/cm^2"
 
     cell_line = (
         f"{cell_id}  {cell_id}  {-combined_density:.6f} "
         f"{left_id} -{right_id} {lat} imp:n=1"
-        f"      $areal_mass:{fnum(fiss_areal)} g/cm^2{fiss_str}"
+        f"      $areal_mass:{fnum(areal_mass_total)} g/cm^2{fiss_str}"
     )
     template_text = insert_before("#cellcardsend#", cell_line + "\n", template_text)
 
