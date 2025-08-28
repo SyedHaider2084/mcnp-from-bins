@@ -1,6 +1,6 @@
 
 """
-mcnp-from-bins
+mcnp-from-bins1
 
 End-to-end helper to:
   1) Generate a 1D diffusion-like concentration CSV on a slab domain, and/or
