@@ -236,11 +236,7 @@ def sanitize_materials_area(txt: str) -> str:
 
     new_block = comment_headerless(block)
     return txt[:s] + new_block + txt[e:]
-# set these to suit your units:
-x_to_cm = 1.0     # meters -> cm. If your CSV x is already in cm, use 1.0
-conc_to_gcc = 1  # kg/m^3 -> g/cc. If your CSV conc is already g/cc, use 1.0
 
-fissile_ids = {ii for ii, _ in fissilefracs}
 ...
 for k, (xl, xr, conc_csv_units) in enumerate(zip(lefts, rights, c_bins), start=1):
     conc_gcc = float(conc_csv_units) * conc_to_gcc
@@ -274,7 +270,6 @@ for k, (xl, xr, conc_csv_units) in enumerate(zip(lefts, rights, c_bins), start=1
         x_to_cm=x_to_cm,
         fissile_mass_fraction=f_fiss,   # << here
     )
-
 def AddLayer(
     template_text: str,
     *,
@@ -282,15 +277,15 @@ def AddLayer(
     x_left: float,
     x_right: float,
     combined_mass_fracs: List[Tuple[int, float]],
-    combined_density: float,          # total bulk density (g/cc)
+    combined_density: float,          # mixture bulk density (g/cc)
     lateral_surfaces=(102, -103, 104, -105),
     world_cell_num=1000,
     row_cell_num=999,
     fmt_digits=6,
     zaid_map: Optional[Dict[int, str]] = None,
     mf_min_print: float = 1e-12,
-    x_to_cm: float = 1.0,             # convert x-units -> cm for surfaces & thickness
-    fissile_conc_gcc: Optional[float] = None,  # optional: fissile conc (g/cc) if you also want a fissile areal mass
+    x_to_cm: float = 1.0,             # convert x-units -> cm
+    fissile_mass_fraction: Optional[float] = None,  # sum of mf for fissile isotopes
 ) -> str:
     def insert_before(tag: str, block: str, txt: str) -> str:
         i = txt.find(tag)
@@ -308,7 +303,7 @@ def AddLayer(
     right_id = 1000 + layer_idx
     cell_id  = right_id
 
-    #Surfaces (write in cm if template uses cm)
+    # Surfaces (write in cm to match MCNP default units)
     x_left_cm  = float(x_left)  * x_to_cm
     x_right_cm = float(x_right) * x_to_cm
 
@@ -321,7 +316,7 @@ def AddLayer(
     if surf_lines:
         template_text = insert_before("#surfacecardsend#", "\n".join(surf_lines) + "\n", template_text)
 
-    #m-card
+    # m-card
     if zaid_map is None:
         raise ValueError("Provide ZAID map {local_id: 'ZZAAA.00c'}.")
     m_lines = [f"m{cell_id} &"]
@@ -333,11 +328,11 @@ def AddLayer(
         m_lines.append(f"     {zaid_map[ii]}  {-mf:.8E}")
     template_text = insert_before("#matcardscardsend#", "\n".join(m_lines) + "\n", template_text)
 
-    #Cell line + areal mass (g/cm^2) 
+    # Cell line + areal masses (g/cm^2)
     lat = " ".join(str(s) for s in lateral_surfaces)
-    thickness_cm = max(0.0, x_right_cm - x_left_cm)                # cm
+    thickness_cm = max(0.0, x_right_cm - x_left_cm)               # cm
+    areal_mass_total = max(0.0, float(combined_density)) * thickness_cm    # g/cc * cm = g/cm^2
 
-    areal_mass_total = max(0.0, float(combined_density)) * thickness_cm         # g/cc * cm = g/cm^2
     fiss_str = ""
     if fissile_mass_fraction is not None:
         fiss_areal = max(0.0, float(combined_density) * float(fissile_mass_fraction)) * thickness_cm
@@ -350,13 +345,96 @@ def AddLayer(
     )
     template_text = insert_before("#cellcardsend#", cell_line + "\n", template_text)
 
-    # --- ROW cell (void) ---
+    # ROW cell
     row_line = f"{row_cell_num}  0  {right_id} {lat} imp:n=0"
     row_pattern = re.compile(rf"(?m)^\s*{row_cell_num}\s+0\b.*\n?")
     template_text = row_pattern.sub("", template_text)
     template_text = insert_before("#cellcardsend#", row_line + "\n", template_text)
 
     return template_text
+
+# def AddLayer(
+#     template_text: str,
+#     *,
+#     layer_idx: int,
+#     x_left: float,
+#     x_right: float,
+#     combined_mass_fracs: List[Tuple[int, float]],
+#     combined_density: float,          # total bulk density (g/cc)
+#     lateral_surfaces=(102, -103, 104, -105),
+#     world_cell_num=1000,
+#     row_cell_num=999,
+#     fmt_digits=6,
+#     zaid_map: Optional[Dict[int, str]] = None,
+#     mf_min_print: float = 1e-12,
+#     x_to_cm: float = 1.0,             # convert x-units -> cm for surfaces & thickness
+#     fissile_conc_gcc: Optional[float] = None,  # optional: fissile conc (g/cc) if you also want a fissile areal mass
+# ) -> str:
+#     def insert_before(tag: str, block: str, txt: str) -> str:
+#         i = txt.find(tag)
+#         if i < 0:
+#             raise ValueError(f"Sentinel tag '{tag}' not found in template.")
+#         prefix, suffix = txt[:i], txt[i:]
+#         if not prefix.endswith("\n"):
+#             prefix += "\n"
+#         return prefix + block + ("" if block.endswith("\n") else "\n") + suffix
+
+#     def fnum(v: float) -> str:
+#         return f"{v:.{fmt_digits}f}" if 1e-3 <= abs(v) < 1e4 else f"{v:.6E}"
+
+#     left_id  = 1000 + layer_idx - 1
+#     right_id = 1000 + layer_idx
+#     cell_id  = right_id
+
+#     #Surfaces (write in cm if template uses cm)
+#     x_left_cm  = float(x_left)  * x_to_cm
+#     x_right_cm = float(x_right) * x_to_cm
+
+#     surf_lines = []
+#     if layer_idx == 1:
+#         already_has_1000 = re.search(r"(?m)^\s*\*?\s*1000\b", template_text) is not None
+#         if not already_has_1000:
+#             surf_lines.append(f"{left_id}  PX {fnum(x_left_cm)}")
+#     surf_lines.append(f"{right_id} PX {fnum(x_right_cm)}")
+#     if surf_lines:
+#         template_text = insert_before("#surfacecardsend#", "\n".join(surf_lines) + "\n", template_text)
+
+#     #m-card
+#     if zaid_map is None:
+#         raise ValueError("Provide ZAID map {local_id: 'ZZAAA.00c'}.")
+#     m_lines = [f"m{cell_id} &"]
+#     for ii, mf in combined_mass_fracs:
+#         if mf <= mf_min_print:
+#             continue
+#         if ii not in zaid_map:
+#             raise KeyError(f"No ZAID mapping for local id {ii}.")
+#         m_lines.append(f"     {zaid_map[ii]}  {-mf:.8E}")
+#     template_text = insert_before("#matcardscardsend#", "\n".join(m_lines) + "\n", template_text)
+
+#     #Cell line + areal mass (g/cm^2) 
+#     lat = " ".join(str(s) for s in lateral_surfaces)
+#     thickness_cm = max(0.0, x_right_cm - x_left_cm)                # cm
+
+#     areal_mass_total = max(0.0, float(combined_density)) * thickness_cm         # g/cc * cm = g/cm^2
+#     fiss_str = ""
+#     if fissile_mass_fraction is not None:
+#         fiss_areal = max(0.0, float(combined_density) * float(fissile_mass_fraction)) * thickness_cm
+#         fiss_str = f"  $fiss_areal:{fnum(fiss_areal)} g/cm^2"
+
+#     cell_line = (
+#         f"{cell_id}  {cell_id}  {-combined_density:.6f} "
+#         f"{left_id} -{right_id} {lat} imp:n=1"
+#         f"      $areal_mass:{fnum(areal_mass_total)} g/cm^2{fiss_str}"
+#     )
+#     template_text = insert_before("#cellcardsend#", cell_line + "\n", template_text)
+
+#     # --- ROW cell (void) ---
+#     row_line = f"{row_cell_num}  0  {right_id} {lat} imp:n=0"
+#     row_pattern = re.compile(rf"(?m)^\s*{row_cell_num}\s+0\b.*\n?")
+#     template_text = row_pattern.sub("", template_text)
+#     template_text = insert_before("#cellcardsend#", row_line + "\n", template_text)
+
+#     return template_text
 
 # def AddLayer(
 #     template_text: str,
@@ -533,6 +611,11 @@ def build_inputs_for_all_times(
     template_text = ensure_surfaces(template_text)
     template_text = sanitize_materials_area(template_text)
     template_original = template_text
+    # set these to suit your units:
+    x_to_cm = 1.0     # meters -> cm. If your CSV x is already in cm, use 1.0
+    conc_to_gcc = 1  # kg/m^3 -> g/cc. If your CSV conc is already g/cc, use 1.0
+
+fissile_ids = {ii for ii, _ in fissilefracs}
 
     if "time" not in df.columns:
         raise ValueError("CSV must have a 'time' column.'")
