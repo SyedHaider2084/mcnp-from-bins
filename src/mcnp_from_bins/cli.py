@@ -746,7 +746,7 @@ def build_inputs_for_all_times(
                 world_cell_num=world_cell_num,
                 row_cell_num=row_cell_num,
                 zaid_map=zaid_map,
-                mf_min_print=mf_min_print
+                mf_min_print=mf_min_print,
                 x_to_cm=x_to_cm,
                 fissile_mass_fraction=f_fiss,
             )
