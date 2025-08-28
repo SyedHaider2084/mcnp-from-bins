@@ -735,7 +735,7 @@ def build_inputs_for_all_times(
                 mf_min=mf_min_print,
             )
                 # TRUE fissile mass fraction: rho_fiss / rho_mix
-            f_fiss = (conc_gcc / rho) if rho > 0 else 0.0
+            f_fiss = (conc / rho) if rho > 0 else 0.0
             f_fiss = max(0.0, min(1.0, f_fiss))
             txt = AddLayer(
                 txt,
