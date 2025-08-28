@@ -369,7 +369,7 @@ def AddLayer(
     fmt_digits=6,
     zaid_map: Optional[Dict[int, str]] = None,
     mf_min_print: float = 1e-12,
-    x_to_cm: float = 100.0,           # CSV x in meters -> MCNP cm (100). If CSV already cm, pass 1.0
+    x_to_cm: float = 1.0,           # CSV x in meters -> MCNP cm (100). If CSV already cm, pass 1.0
     fissile_mass_fraction: Optional[float] = None,  # TRUE fissile mf in the mixture (ρ_fiss / ρ_mix)
 ) -> str:
     """
@@ -563,7 +563,7 @@ def build_inputs_for_all_times(
     terminal_right: Optional[float] = None,
     terminal_conc: Optional[float] = None,
     x_to_cm_for_surfaces: float = 1.0,   # CSV x units -> cm (1.0 if CSV already in cm; 100 if meters)
-    conc_to_gcc: float = 0.001,          # CSV conc units -> g/cc. 1 kg/m^3 = 0.001 g/cc
+    conc_to_gcc: float = 1,          # CSV conc units -> g/cc. 1 kg/m^3 = 0.001 g/cc
 ) -> List[Tuple[str, str]]:
     """
     Build one MCNP input per time row in the concentration CSV.
@@ -766,7 +766,7 @@ def run_build_from_csv(
     terminal_conc: Optional[float] = None,
     # Unit control knobs (override if your CSV differs):
     x_to_cm_for_surfaces: float = 1.0,    # if CSV x is meters, pass 100.0
-    conc_to_gcc: float = 0.001,           # if CSV conc is kg/m^3, 0.001 -> g/cc
+    conc_to_gcc: float = 1,           # if CSV conc is kg/m^3, 0.001 -> g/cc
 ) -> None:
     """
     Read inputs, build all MCNP decks, write plain files and a ZIP archive.
