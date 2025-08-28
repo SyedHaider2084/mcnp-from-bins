@@ -295,22 +295,29 @@ def AddLayer(
             raise KeyError(f"No ZAID mapping for local id {ii}.")
         m_lines.append(f"     {zaid_map[ii]}  {-mf:.8E}")
     template_text = insert_before("#matcardscardsend#", "\n".join(m_lines) + "\n", template_text)
-
     # areal masses (g/cm^2)
     lat = " ".join(str(s) for s in lateral_surfaces)
     thickness_cm = max(0.0, x_right_cm - x_left_cm)
     areal_mass_total = max(0.0, float(combined_density)) * thickness_cm
-
+    
     fiss_str = ""
     if fissile_mass_fraction is not None:
-         #fiss_areal = max(0.0, float(combined_density) * float(fissile_mass_fraction)) * thickness_cm
-        fiss_str = f"  $fiss_areal:{fnum(fissile_mass_fraction)} g/cm^2"
+        fiss_areal = areal_mass_total * float(fissile_mass_fraction)
+        fiss_str = f" $fiss_areal:{fnum(fiss_areal)} g/cm^2"
 
     cell_line = (
-        f"{cell_id}  {cell_id}  {-combined_density:.6f} "
-        f"{left_id} -{right_id} {lat} imp:n=1"
-        f"      ${fiss_str}"
-    )
+         f"{cell_id}  {cell_id}  {-combined_density:.6f} "
+         f"{left_id} -{right_id} {lat} imp:n=1"
+         f"      $areal_mass:{fnum(areal_mass_total)} g/cm^2{fiss_str}"
+)
+
+
+
+
+
+
+
+
     template_text = insert_before("#cellcardsend#", cell_line + "\n", template_text)
 
     # ROW cell
