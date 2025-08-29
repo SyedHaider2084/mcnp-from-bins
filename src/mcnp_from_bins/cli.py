@@ -191,8 +191,8 @@ def GetComponentFractions(
     """
     if fissile_density <= 0 or media_density < 0:
         raise ValueError("Densities must be positive (fissile) / non-negative (media).")
-    if not (0.0 < media_porosity <= 1.0):
-        raise ValueError("media_porosity must be in (0, 1].")
+    if not (0.0 <= media_porosity <= 1.0):
+        raise ValueError("media_porosity must be in [0, 1].")
     if concentration < 0:
         raise ValueError("concentration must be >= 0.")
 
