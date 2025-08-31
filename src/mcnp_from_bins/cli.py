@@ -275,30 +275,19 @@ def parse_x_columns(df: pd.DataFrame) -> np.ndarray:
 
 
 #Template helpers (Surface/Material/Cell blocks)
-
 def ensure_surfaces(txt: str) -> str:
     """
-    Lightweight template validator.
-
-    We DO NOT modify or inject any surface cards here. We only verify the
-    presence of the sentinel tags that downstream insertion logic relies on:
-
-        #surfacecardsend#   -> surfaces are inserted above this
-        #matcardscardsend#  -> m-cards are inserted above this
-        #cellcardsend#      -> cell cards are inserted above this
-
-    If any sentinel is missing, we raise a clear error so the user can fix
-    their template. Returning the text unchanged keeps the tool flexible for
-    different boundary conditions / geometries.
+    Lightweight validator: only require that the three sentinel tokens exist
+    somewhere in the template (even if they are on commented lines).
     """
     required = ("#surfacecardsend#", "#matcardscardsend#", "#cellcardsend#")
-    for tag in required:
-        # Require the tag to appear on its own line (robust against comments)
-        if re.search(rf"(?m)^\s*{re.escape(tag)}\s*$", txt) is None:
-            raise ValueError(
-                f"Template is missing required sentinel '{tag}'. "
-                "Please add it on its own line in the appropriate section."
-            )
+    missing = [tag for tag in required if tag not in txt]
+    if missing:
+        raise ValueError(
+            "Template is missing required sentinel(s): "
+            + ", ".join(missing)
+            + ". Please include these tokens in the appropriate sections."
+        )
     return txt
 
 
