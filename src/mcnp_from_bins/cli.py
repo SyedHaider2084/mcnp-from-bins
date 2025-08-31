@@ -2,6 +2,9 @@
 """
 mcnp-from-bins
 
+Author: Syed Muhammad Shahzaib Haider (2025 - Criticality Summer PhD Student)
+Version: Last Editted 31/08/2025
+
 End-to-end helper to:
   1) Generate a 1D diffusion-like concentration CSV on a slab domain, and/or
   2) Convert any such CSV into layered MCNP input decks, where each layer's
@@ -9,6 +12,115 @@ End-to-end helper to:
         - A fissile concentration field (mass/volume),
         - A host/displaceable composition split,
         - A simple linear displacement/porosity model.
+
+Workflow (end-to-end)
+
+1. Prepare inputs
+
+• Template file (MCNP)
+Use your slab template and include these sentinel lines (exact text, on their own lines):
+#surfacecardsend#, #matcardscardsend#, #cellcardsend#.
+The script inserts new PX surfaces and m/cell cards before these tags.
+
+• ZAID map CSV
+local_id,zaid (e.g., 1,92235.00c). Maps your internal IDs to MCNP ZAIDs.
+
+• Composition CSVs
+
+- fissile-fracs.csv: local_id,fraction (fissile pool split).
+
+- displace-fracs.csv: local_id,fraction (host displaceable pool).
+
+- non-displace-fracs.csv: local_id,fraction (host non-displaceable pool; can be empty).
+
+These two host files are jointly normalized so their totals represent the host only partition.
+
+• Recommended units
+Use: x in cm, De in cm²/s, M in g/cm², output concentration g/cc.
+With these units you don’t need any conversion flags.       
+
+2. Generate the concentration CSV (optional)
+•  Command: (Replace <> with values)
+mcnp-from-bins gen-csv \
+  --L <cm> --De <cm^2/s> --M <g/cm^2> \
+  --Nx <int> --Nt <int> --Tmax <s> --M-terms <int> \
+  --csv-out <path.csv>
+
+• Produces a table with columns time, x=<...>, x=<...>, ... where each cell is C(x,t) in g/cc.
+Build MCNP inputs from a CSV
+
+3. Build MCNP inputs from a CSV
+
+• Use either your own CSV (same shape/headers) or the one from step 2.
+
+• Command (standalone build):
+
+mcnp-from-bins build \
+  --csv <path.csv> \
+  --template <template.i> \
+  --zaid-map <zaid_map.csv> \
+  --fissile-fracs <fissile.csv> \
+  --displace-fracs <displace.csv> \
+  --non-displace-fracs <non_displace.csv> \
+  --outdir <dir> --zip-name <name.zip> \
+  --bin-width <cm> --mf-min 1e-12 \
+  --media-density <g/cc> --fissile-density <g/cc> --media-porosity <0..1> \
+  [--clip-neg/--no-clip-neg] [--renormalize/--no-renormalize] \
+  [--center-is-x0/--no-center-is-x0] [--x0-override <cm>] \
+  [--add_terminal_layer --terminal_right <cm> --terminal_conc <g/cc>]
+
+
+• The script:
+
+i. Sorts x-columns, chooses split plane x₀ (center by default) and uses the right half.
+
+ii. Optionally clips negatives and renormalizes the right-half integral to preserve mass.
+
+iii. Bins the domain with --bin-width, averages C(x) per bin, then computes for each layer:
+
+     • Combined material mass fractions and bulk density using the corrected host normalization and a linear displacement/porosity model.
+
+     • Prints m#### (negative weight fractions), cell line (with optional $fiss_areal: tag), and adds/updates the ROW cell.
+
+vii. Optionally appends a terminal layer (buffer/reflector) after the last bin.
+
+• Outputs one input per time row: Slab_t<time>s.i and a ZIP with all files.
+
+4. One-shot generate & build
+
+• Command (your example, adjust paths/values):
+
+mcnp-from-bins gen-build \
+  --L 100 --De 6.0E-10 --M 0.53 --Nx 1000 --Nt 50 --Tmax 5E+10 --M-terms 500 \
+  --csv-out "$HOME/Downloads/100U_NRVB_concentration_bins_generated30.csv" \
+  --template "$HOME/Downloads/TemplateFileInfSlabNRVB.txt" \
+  --zaid-map "$HOME/Downloads/NRVB_zaid_map.csv" \
+  --fissile-fracs "$HOME/Downloads/100_fissile_fracs.csv" \
+  --displace-fracs "$HOME/Downloads/100_NRVB_displace_fracs.csv" \
+  --non-displace-fracs "$HOME/Downloads/non_displace_fracs.csv" \
+  --outdir "$HOME/Downloads/outputs" \
+  --zip-name NRVB_mcnp_all_times5.zip \
+  --bin-width 0.5 --mf-min 1e-12 \
+  --media-density 1.701 --fissile-density 10.96 --media-porosity 0.5 \
+  --add_terminal_layer --terminal_right 105.0 --terminal_conc 0.0
+
+
+5. Advanced unit overrides (only if you supply m and kgs units)
+
+--x-to-cm multiplies CSV x to get cm for surfaces (100 if x is in meters).
+
+--conc-to-gcc multiplies CSV concentration to get g/cc (e.g., 0.001 if conc is kg/m³).
+
+6. What to check if something fails
+
+• Template has all three sentinels (#surfacecardsend#, #matcardscardsend#, #cellcardsend#).
+
+• ZAIDs exist for every local_id referenced.
+
+• Densities are sensible (>0 for fissile, ≥0 for media), porosity in [0,1].
+
+• CSV has a time column and numeric x=... headers.
+
 
 Note: Please use the MNCP Input Template provided for the tool to avoid any errors. 
 
@@ -138,56 +250,23 @@ def GetComponentFractions(
     mf_min: float = 1e-12,
 ) -> Tuple[List[Tuple[int, float]], float]:
     """
-    Core mixture model.
+    Core mixture model with CORRECT host normalization.
 
-    Parameters
-    ----------
-    concentration : float
-        Fissile concentration in the voxel/layer (mass/volume) in g/cc. 
-        (If your CSV is not g/cc (g/cm3), convert it BEFORE calling; the build()
-        function does that via conc_to_gcc.)
+    The host is split into two pools:
+      - displaceable (D)
+      - non-displaceable (N)
 
-    fissilefracs, displacemediumfracs, nondisplacedfracs : List[(id, fraction)]
-        Unnormalized composition splits within fissile, displaceable host, and
-        non-displaceable host pools. _norm() is applied internally.
+    The two host CSVs provide fractions that together represent the HOST ONLY
+    composition (not the whole mixture). We therefore normalize them JOINTLY so
+    that (sum_D + sum_N) == 1 over the host. Within each pool, we also compute a
+    within-pool split to apportion species inside that pool.
 
-    media_density : float
-        Bulk density of the host medium in g/cc (if fully present).
-    fissile_density : float
-        Solid density of fissile (used only for displacement calculation).
-    media_porosity : float in (0, 1]
-        1.0 => fully dense host. <1.0 => host has void fraction 1-porosity.
-        We assume fissile intrudes into porous/displaceable volume first.
-
-    Returns
-    -------
-    combined : List[(local_id, mass_fraction)]
-        Final combined mass fractions (i.e., per-species mass / mixture mass).
-        Entries below mf_min are dropped and the remainder re-normalized.
-    rho : float
-        Final bulk density of the mixture [g/cc].
-
-    Model details
-    -------------
-    We split host into two normalized pools (d = displaceable, n = non-displaceable).
-    Let:
-        f  = normalized fissile split (over fissile species)
-        d  = normalized displaceable split (over host species)
-        n  = normalized non-displaceable split (over host species)
-
-    Linear displacement with porosity:
-        v_rem = clamp( (porosity - concentration/ρ_fissile) / porosity , 0..1 )
-
-    Partial densities:
-        ρ_f  = concentration
-        ρ_d  = ρ_media * sum(d.values()) * v_rem
-        ρ_nd = ρ_media * sum(n.values())
-
-    Bulk density:
+    Densities:
+        v_rem = clamp((porosity - conc/ρ_fissile) / porosity, 0..1)  # remaining D volume
+        ρ_f   = concentration
+        ρ_d   = ρ_media * (host D fraction) * v_rem
+        ρ_nd  = ρ_media * (host N fraction)
         ρ_mix = ρ_f + ρ_d + ρ_nd
-
-    The species masses are each pool's partial density apportioned by the pool's
-    (within-pool) composition split, and then divided by ρ_mix to give mass fractions.
     """
     if fissile_density <= 0 or media_density < 0:
         raise ValueError("Densities must be positive (fissile) / non-negative (media).")
@@ -196,52 +275,86 @@ def GetComponentFractions(
     if concentration < 0:
         raise ValueError("concentration must be >= 0.")
 
-    #Normalize per-pool splits (safe on empty lists).
-    f = _norm(fissilefracs)
-    d = _norm(displacemediumfracs)
-    n = _norm(nondisplacedfracs)
+    # ---- Normalize fissile split (still within fissile pool only) ----
+    f = _norm(fissilefracs)  # {id: fraction within fissile pool}
 
-    #Remaining displaceable volume (simple linear model).
-    #If porosity is 1, fissile intrudes until conc/ρ_fissile reaches 1, then v_rem→0.
-    v_rem = (media_porosity - concentration / fissile_density) / media_porosity if media_porosity > 0 else 1.0
-    v_rem = max(0.0, min(1.0, v_rem))
+    # ---- Build raw maps for host pools (allow repeated ids by summing) ----
+    def _accumulate(pairs: List[Tuple[int, float]]) -> Dict[int, float]:
+        out: Dict[int, float] = {}
+        for ii, v in pairs:
+            if v < 0:
+                raise ValueError(f"Negative host fraction for id {ii}")
+            out[ii] = out.get(ii, 0.0) + float(v)
+        return out
 
-    #Partial densities of each pool
-    rho_nd = media_density * sum(n.values())
-    rho_d  = media_density * sum(d.values()) * v_rem
+    d_raw = _accumulate(displacemediumfracs)
+    n_raw = _accumulate(nondisplacedfracs)
+
+    d_total = sum(d_raw.values())
+    n_total = sum(n_raw.values())
+    host_total = d_total + n_total
+
+    # Host group fractions (over the host mass only). These sum to 1 if host_total>0.
+    if host_total > 0.0:
+        d_group = d_total / host_total
+        n_group = n_total / host_total
+    else:
+        d_group = 0.0
+        n_group = 0.0
+
+    # Within-pool splits for species apportioning inside each host pool
+    d_within = {ii: v / d_total for ii, v in d_raw.items()} if d_total > 0 else {}
+    n_within = {ii: v / n_total for ii, v in n_raw.items()} if n_total > 0 else {}
+
+    # ---- Displacement/porosity scaling for the displaceable pool ----
+    # Remaining displaceable volume fraction (linear model)
+    if media_porosity > 0.0:
+        v_rem = (media_porosity - concentration / fissile_density) / media_porosity
+        v_rem = max(0.0, min(1.0, v_rem))
+    else:
+        v_rem = 1.0  # degenerate porosity=0 path; no scaling division
+    # Partial densities
     rho_f  = concentration
+    rho_d  = media_density * d_group * v_rem
+    rho_nd = media_density * n_group
 
-    #Bulk mixture density
-    rho    = rho_f + rho_nd + rho_d
-    if rho <= 0:
+    # Bulk mixture density
+    rho = rho_f + rho_d + rho_nd
+    if rho <= 0.0:
         return [], 0.0
 
-    #Accumulate pool masses per species (mass per volume that is partial density * within-pool fraction)
+    # ---- Accumulate per-species mass-per-volume and convert to mass fractions ----
     mass: Dict[int, float] = {}
+
+    # Fissile species (within fissile pool)
     for ii, mf in f.items():
-        part = mf * rho_f
-        if part > 0.0:
-            mass[ii] = mass.get(ii, 0.0) + part
-    for ii, mf in d.items():
-        part = mf * rho_d
-        if part > 0.0:
-            mass[ii] = mass.get(ii, 0.0) + part
-    for ii, mf in n.items():
-        part = mf * rho_nd
+        part = mf * rho_f  # mf is within the fissile pool
         if part > 0.0:
             mass[ii] = mass.get(ii, 0.0) + part
 
-    #Convert per-species "mass per volume" into mass fractions by dividing by bulk density
+    # Displaceable host species (apportioned within the D pool)
+    for ii, mf in d_within.items():
+        part = mf * rho_d  # mf is within the D pool
+        if part > 0.0:
+            mass[ii] = mass.get(ii, 0.0) + part
+
+    # Non-displaceable host species (apportioned within the N pool)
+    for ii, mf in n_within.items():
+        part = mf * rho_nd  # mf is within the N pool
+        if part > 0.0:
+            mass[ii] = mass.get(ii, 0.0) + part
+
+    # Convert to mass fractions, drop tiny entries, renormalize
     combined: List[Tuple[int, float]] = []
     for ii in sorted(mass):
         mf = mass[ii] / rho
         if mf > mf_min:
             combined.append((ii, mf))
-
-    #Renormalize after removing tiny entries
     s = sum(m for _, m in combined)
     combined = [(ii, m / s) for ii, m in combined] if s > 0 else []
+
     return combined, rho
+
 
 
 
