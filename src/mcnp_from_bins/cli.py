@@ -276,41 +276,31 @@ def parse_x_columns(df: pd.DataFrame) -> np.ndarray:
 
 #Template helpers (Surface/Material/Cell blocks)
 
-
 def ensure_surfaces(txt: str) -> str:
     """
-    Ensure the "Surface cards" section starts with a known preamble.
+    Lightweight template validator.
 
-    We keep this strict so subsequent insertion of 1000+k PX surfaces is
-    predictable. All pre-existing lines with surface numbers 1000 or 101..105 are
-    dropped, and the canonical block below is inserted at the top of the section.
+    We DO NOT modify or inject any surface cards here. We only verify the
+    presence of the sentinel tags that downstream insertion logic relies on:
 
-    Notes
-    -----
-    - The '*1000' here is kept as in the original convention provided in the template.
-    - Everything else in the section is kept in place after our block.
+        #surfacecardsend#   -> surfaces are inserted above this
+        #matcardscardsend#  -> m-cards are inserted above this
+        #cellcardsend#      -> cell cards are inserted above this
+
+    If any sentinel is missing, we raise a clear error so the user can fix
+    their template. Returning the text unchanged keeps the tool flexible for
+    different boundary conditions / geometries.
     """
-    desired_surface_block = [          #can change surfaces according to the problem 
-        "C 101 PX 0.0",
-        "*102 PY -50",
-        "*103 PY 50",
-        "*104 PZ -50",
-        "*105 PZ 50",
-        "*1000  PX 0.000000E+00",
-    ]
-    start = re.search(r"C\s+Surface cards.*?\n", txt, flags=re.I)
-    end   = re.search(r"#surfacecardsend#", txt, flags=re.I)
-    if not start or not end:
-        raise ValueError("Cannot find surface cards section in template.")
-    s_idx, e_idx = start.end(), end.start()
+    required = ("#surfacecardsend#", "#matcardscardsend#", "#cellcardsend#")
+    for tag in required:
+        # Require the tag to appear on its own line (robust against comments)
+        if re.search(rf"(?m)^\s*{re.escape(tag)}\s*$", txt) is None:
+            raise ValueError(
+                f"Template is missing required sentinel '{tag}'. "
+                "Please add it on its own line in the appropriate section."
+            )
+    return txt
 
-    section_lines = txt[s_idx:e_idx].splitlines()
-    kept_lines = [
-        line for line in section_lines
-        if not re.match(r"^\s*[C\*]?\s*(1000|101|102|103|104|105)\b", line)
-    ]
-    new_section = "\n".join(desired_surface_block + kept_lines) + "\n"
-    return txt[:s_idx] + new_section + txt[e_idx:]
 
 
 def sanitize_materials_area(txt: str) -> str:
