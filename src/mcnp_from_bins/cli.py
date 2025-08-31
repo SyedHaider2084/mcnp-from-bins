@@ -303,26 +303,66 @@ def AddLayer(
     combined_mass_fracs: List[Tuple[int, float]],
     combined_density: float,          # mixture bulk density (g/cc)
     lateral_surfaces=(102, -103, 104, -105),
-    world_cell_num=1000,
-    row_cell_num=999,
+    world_cell_num=1000,              # reserved for future use; not modified here
+    row_cell_num=999,                 # id for the ROW/void cell that closes +x
     fmt_digits=6,
     zaid_map: Optional[Dict[int, str]] = None,
     mf_min_print: float = 1e-12,
-    x_to_cm: float = 1.0,           # CSV x in meters -> MCNP cm (100). If CSV already cm, pass 1.0
-    fissile_mass_fraction: Optional[float] = None,  # TRUE fissile mf in the mixture (ρ_fiss / ρ_mix)
+    x_to_cm: float = 1.0,             # convert CSV x-units -> cm for MCNP PX surfaces
+    fissile_mass_fraction: Optional[float] = None,  # TRUE fissile mf in mixture (ρ_fiss / ρ_mix); used only for a comment tag
 ) -> str:
     """
-    Insert into the template:
-      - Right (and first-left) PX surfaces,
-      - An m#### block with composition (negative coefficients per MCNP),
-      - A cell line tagged with optional fissile areal mass,
-      - The ROW/void cell that follows the last layer.
+    Insert one MCNP 'layer' (a slab in x) into the template.
 
-    Notes
-    -----
-    - The cell material number equals the cell id (MCNP allows this pattern).
-    - 'imp:n' is set to 1 inside the slab and 0 in the ROW cell.
+    What this function does
+    -----------------------
+    1) SURFACES: Adds two PX planes that bound this layer in x:
+         left  = 1000 + (layer_idx - 1)
+         right = 1000 +  layer_idx
+       For the first layer only, a left plane is inserted *unless* a surface 1000
+       is already present. Coordinates are written in centimeters (using x_to_cm).
+
+    2) MATERIAL (m-card): Emits an m<cell_id> block whose isotope entries are the
+       *combined* mass fractions for this layer. MCNP expects *negative* numbers
+       for weight fractions, so we print -mf.
+
+    3) CELL LINE: Adds the cell that occupies the x-interval between left/right PX
+       and is bounded laterally by 'lateral_surfaces' (e.g., ±Y, ±Z reflectors).
+       Density is set to -combined_density (g/cc). We optionally append a
+       comment tag with the fissile *areal mass* (= total areal mass × fissile mf).
+
+    4) ROW CELL: Ensures a single “rest-of-world”/void cell follows the last layer
+       by (a) removing any existing row_cell_num line and (b) inserting one that
+       starts at the most recent right surface and extends outward in +x.
+
+    Assumptions / requirements
+    --------------------------
+    - The template contains the sentinels:
+        #surfacecardsend#   #matcardscardsend#   #cellcardsend#
+      These are *not* printed to the final deck (they are removed later).
+    - Surface numbering scheme is sequential: 1000, 1001, 1002, ...
+      where the right surface id equals the cell id for convenience.
+    - 'zaid_map' maps local species ids to MCNP ZAIDs ('ZZAAA.##c').
+
+    Parameters
+    ----------
+    x_left, x_right : float
+        Bin edges in the same units as the CSV x; they’re multiplied by x_to_cm.
+    combined_mass_fracs : list[(local_id, mf)]
+        Final per-species *mass fractions* of the mixture for this layer.
+    combined_density : float
+        Bulk mixture density (g/cc) for this layer.
+    fissile_mass_fraction : Optional[float]
+        If provided, used only to annotate the cell line with "$fiss_areal:...".
+        MCNP ignores comments; this is for human readability / post-processing.
+
+    Returns
+    -------
+    str
+        Updated template text with this layer’s surfaces, m-card, cell line,
+        and refreshed ROW cell inserted before their respective sentinel tags.
     """
+    # --- small helper: insert a text block immediately before a sentinel tag ---
     def insert_before(tag: str, block: str, txt: str) -> str:
         i = txt.find(tag)
         if i < 0:
@@ -332,55 +372,77 @@ def AddLayer(
             prefix += "\n"
         return prefix + block + ("" if block.endswith("\n") else "\n") + suffix
 
+    # --- small helper: format numbers (plain for moderate magnitude, sci otherwise) ---
     def fnum(v: float) -> str:
-        #fixed format if moderate magnitude, otherwise scientific.
         return f"{v:.{fmt_digits}f}" if 1e-3 <= abs(v) < 1e4 else f"{v:.6E}"
 
-    #Surface and cell numbering (progressively 1000+k)
+    # ---------------------------
+    # 1) SURFACES (PX planes in x)
+    # ---------------------------
+    # Numbering: the cell id equals the right surface id (convenient convention).
     left_id  = 1000 + layer_idx - 1
     right_id = 1000 + layer_idx
     cell_id  = right_id
 
-    #Convert coordinates to cm for MCNP surface cards
+    # Convert bin edges to cm for MCNP geometry.
     x_left_cm  = float(x_left)  * x_to_cm
     x_right_cm = float(x_right) * x_to_cm
 
-    #Surfaces
+    # Build the surface card lines we need for this layer.
     surf_lines = []
     if layer_idx == 1:
+        # For the first layer, emit the left boundary unless 1000 already exists
+        # somewhere in the template (some users pre-define it).
         already_has_1000 = re.search(r"(?m)^\s*\*?\s*1000\b", template_text) is not None
         if not already_has_1000:
             surf_lines.append(f"{left_id}  PX {fnum(x_left_cm)}")
+    # Every layer gets its right boundary.
     surf_lines.append(f"{right_id} PX {fnum(x_right_cm)}")
+
+    # Insert the new surfaces before the '#surfacecardsend#' sentinel.
     if surf_lines:
         template_text = insert_before("#surfacecardsend#", "\n".join(surf_lines) + "\n", template_text)
 
-    #m-card 
+    # --------------------------
+    # 2) MATERIAL CARD (m-card)
+    # --------------------------
+    # Validate map -> ZAID strings used on the m-card.
     if zaid_map is None:
         raise ValueError("Provide ZAID map {local_id: 'ZZAAA.00c'}.")
+
+    # m<cell_id> &   (continuation style)
     m_lines = [f"m{cell_id} &"]
     for ii, mf in combined_mass_fracs:
         if mf <= mf_min_print:
-            continue
+            continue  # suppress extremely tiny fractions
         if ii not in zaid_map:
             raise KeyError(f"No ZAID mapping for local id {ii}.")
-        #MCNP uses negative numbers for weight fractions.
+        # MCNP convention: negative values indicate weight fractions.
         m_lines.append(f"     {zaid_map[ii]}  {-mf:.8E}")
+
     template_text = insert_before("#matcardscardsend#", "\n".join(m_lines) + "\n", template_text)
 
-    #Cell line + optional areal mass tags
+    # ----------------------------
+    # 3) CELL LINE (the slab cell)
+    # ----------------------------
+    # Lateral boundary surfaces (e.g., Y and Z reflectors/voids) are passed in.
     lat = " ".join(str(s) for s in lateral_surfaces)
-    thickness_cm = max(0.0, x_right_cm - x_left_cm)   # cm
-    areal_mass_total = max(0.0, float(combined_density)) * thickness_cm  # g/cc * cm = g/cm^2
+
+    # Areal mass bookkeeping (for a helpful comment tag):
+    # thickness in cm × density in g/cc = g/cm^2
+    thickness_cm = max(0.0, x_right_cm - x_left_cm)
+    areal_mass_total = max(0.0, float(combined_density)) * thickness_cm
 
     fiss_str = ""
     if fissile_mass_fraction is not None:
-        #TRUE fissile areal mass = total areal mass * fissile mass fraction
+        # TRUE fissile areal mass = total areal mass × fissile mass fraction.
         fiss_areal = areal_mass_total * float(fissile_mass_fraction)
+        # Purely a comment (not read by MCNP); useful for audits/post-proc.
         fiss_str = f" $fiss_areal:{fnum(fiss_areal)} g/cm^2"
-        #If you also want the total areal mass printed, uncomment next line: (Note, beware including both takes the text to next line and messes the format)
-        #fiss_str = f" $areal_mass:{fnum(areal_mass_total)} g/cm^2 $fiss_areal:{fnum(fiss_areal)} g/cm^2"
+        # If you also want the total areal mass, you could append it too:
+        # fiss_str = f" $areal_mass:{fnum(areal_mass_total)} g/cm^2 $fiss_areal:{fnum(fiss_areal)} g/cm^2"
 
+    # Build and insert the cell card for this layer. Negative density per MCNP.
     cell_line = (
         f"{cell_id}  {cell_id}  {-combined_density:.6f} "
         f"{left_id} -{right_id} {lat} imp:n=1"
@@ -388,13 +450,21 @@ def AddLayer(
     )
     template_text = insert_before("#cellcardsend#", cell_line + "\n", template_text)
 
-    #ROW cell that closes the geometry on the +x side 
+    # ------------------------------------------
+    # 4) ROW CELL (void outside the last surface)
+    # ------------------------------------------
+    # Keep exactly one ROW cell that starts at the most recent 'right_id'.
     row_line = f"{row_cell_num}  0  {right_id} {lat} imp:n=0"
+
+    # Remove any previous instance of the ROW cell (same id) to avoid duplicates.
     row_pattern = re.compile(rf"(?m)^\s*{row_cell_num}\s+0\b.*\n?")
-    template_text = row_pattern.sub("", template_text)  # keep only the latest ROW
+    template_text = row_pattern.sub("", template_text)
+
+    # Re-insert the ROW cell just before '#cellcardsend#'.
     template_text = insert_before("#cellcardsend#", row_line + "\n", template_text)
 
     return template_text
+
 
 
 def add_mt_after_mcards(txt: str, cmt_text: str = "H-H2O.40t  u-uo2.40t") -> str:
