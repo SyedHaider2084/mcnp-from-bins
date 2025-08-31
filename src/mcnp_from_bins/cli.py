@@ -292,43 +292,6 @@ def ensure_surfaces(txt: str) -> str:
 
 
 
-def sanitize_materials_area(txt: str) -> str:
-    """
-    Inside Material Cards block:
-      - Comment out any orphaned isotope lines (e.g., '92235.00c -0.95' without an 'm#### &' header).
-      - Keep comments and named headings intact.
-
-    Rationale: We generate m-cards programmatically; we want to avoid stray lines
-    being interpreted as active material definitions by MCNP.
-    """
-    start = re.search(r"^\s*C\s*Material Cards.*?$", txt, flags=re.M | re.I)
-    end   = re.search(r"^\s*#matcardscardsend#.*?$", txt, flags=re.M)
-    if not start or not end:
-        return txt
-    s, e = start.end(), end.start()
-    block = txt[s:e]
-
-    def comment_headerless(lines: str) -> str:
-        out = []
-        in_mcard = False
-        for line in lines.splitlines():
-            if re.match(r"^\s*m\d+\s*&", line, flags=re.I):
-                in_mcard = True
-                out.append(line); continue
-            if re.match(r"^\s*[A-Za-z]", line) and not line.strip().startswith("m"):
-                in_mcard = False
-                out.append(line); continue
-            if re.match(r"^\s*C", line):
-                out.append(line); continue
-            # Standalone isotope lines look like '92235.00c  -0.45'
-            if re.match(r"^\s*\d{5}\.\d{2}[a-z]\s+-", line):
-                out.append("C " + line)
-            else:
-                out.append(line)
-        return "\n".join(out)
-
-    new_block = comment_headerless(block)
-    return txt[:s] + new_block + txt[e:]
 
 
 def AddLayer(
