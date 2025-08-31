@@ -507,12 +507,12 @@ def generate_concentration_csv(
     Parameters
     ----------
     L : float
-        Slab length [m]. The spatial domain is [-L/2, L/2].
+        Slab length [cm]. The spatial domain is [-L/2, L/2].
     De : float
-        Effective diffusivity [m^2/s].
+        Effective diffusivity [cm^2/s].
     M : float
-        Total released mass per unit area [kg/m^2]. In this cosine series,
-        C(x,t) scales as M/L, so the concentration has units [kg/m^3].
+        Total released mass per unit area [g/cm^2]. In this cosine series,
+        C(x,t) scales as M/L, so the concentration has units [g/cm^3].
     Nx : int
         Number of equal spatial intervals. The CSV gets Nx+1 x-columns (bin edges).
     Nt : int
@@ -537,8 +537,7 @@ def generate_concentration_csv(
     - Output CSV schema:
         time, x=<x0>, x=<x1>, ..., x=<x_Nx>
       where x_k are the (Nx+1) coordinates from -L/2 to L/2.
-    - The resulting C(x,t) is in [kg/m^3]. If downstream code expects [g/cc],
-      multiply by 0.001 (1 kg/m^3 = 0.001 g/cc) when consuming the CSV.
+    - The resulting C(x,t) is in [g/cm^3]. 
 
     """
     x = np.linspace(-L/2, L/2, Nx + 1)
@@ -551,7 +550,7 @@ def generate_concentration_csv(
         cos_part = np.cos(2 * np.pi * m[:, None] * x_val / L) if np.ndim(x_val) else np.cos(2 * np.pi * m * x_val / L)
         decay = np.exp(-De * (2 * np.pi * m / L) ** 2 * t_val)
         series_sum = np.sum((cos_part.T * decay).T, axis=0) if np.ndim(x_val) else np.sum(cos_part * decay)
-        return M / L + (2 * M / L) * series_sum  # units: kg/m^3
+        return M / L + (2 * M / L) * series_sum  # units: g/cm^3
 
     C_vals = np.zeros((Nt + 1, Nx + 1), dtype=float)
     for i, ti in enumerate(t):
@@ -845,9 +844,9 @@ def run_build_from_csv(
     add_terminal_layer: bool = False,
     terminal_right: Optional[float] = None,
     terminal_conc: Optional[float] = None,
-    # Unit control knobs (override if your CSV differs):
-    x_to_cm_for_surfaces: float = 1.0,    #if CSV x is meters, pass 100.0
-    conc_to_gcc: float = 1,           #if CSV conc is kg/m^3, 0.001 -> g/cc
+    # Unit control knobs (change only if user provided units in meters):
+    x_to_cm_for_surfaces: float = 1.0,    #if length/x is provided in meters, pass 100.0
+    conc_to_gcc: float = 1,           #if conc is kg/m^3, 0.001 -> g/cc
 ) -> None:
     """
     Read inputs, build all MCNP decks, write plain files and a ZIP archive.
@@ -927,8 +926,6 @@ def run_gen_build(args) -> None:
         csv_out=args.csv_out, quiet=args.quiet
     )
 
-    #If you generated with generate_concentration_csv() with L in meters then the CSV is in kg/m^3 and meters.
-    #So: conc_to_gcc=0.001 (kg/m^3 -> g/cc), x_to_cm_for_surfaces=100.0 (m -> cm).
     run_build_from_csv(
         template_path=args.template,
         csv_path=csv_path,
@@ -951,61 +948,102 @@ def run_gen_build(args) -> None:
         add_terminal_layer=args.add_terminal_layer,
         terminal_right=args.terminal_right,
         terminal_conc=args.terminal_conc,
-        x_to_cm_for_surfaces=1.0,   # CSV x is in meters from the generator
-        conc_to_gcc=1,            # CSV conc is in kg/m^3 from the generator
+        x_to_cm_for_surfaces=1.0,   #no unit conversation when user supplies parameters in length in cm,De in cm^2/s 
+        conc_to_gcc=1,            # and mass in g
     )
 
 
 #CLI
-
-
 def add_gen_csv_args(p: argparse.ArgumentParser) -> None:
-    p.add_argument("--L", type=float, required=True, help="Domain length (m)")
-    p.add_argument("--De", type=float, required=True, help="Effective diffusivity (m^2/s)")
-    p.add_argument("--M", type=float, required=True, help="Total released mass per unit area (kg/m^2)")
-    p.add_argument("--Nx", type=int, required=True, help="Number of spatial bins")
-    p.add_argument("--Nt", type=int, required=True, help="Number of time steps")
-    p.add_argument("--Tmax", type=float, required=True, help="Total time (s)")
-    p.add_argument("--M-terms", dest="M_terms", type=int, default=500, help="Number of Fourier terms")
-    p.add_argument("--csv-out", required=True, help="Where to write the generated concentration CSV")
-
+    """
+    CSV generator inputs — choose units so NO conversion is needed later:
+      L in cm, De in cm^2/s, M in g/cm^2, time in s.
+    """
+    p.add_argument("--L",       type=float, required=True,
+                   help="Domain length (cm). Example: 200 for a 2 m slab sampled in cm.")
+    p.add_argument("--De",      type=float, required=True,
+                   help="Effective diffusivity (cm^2/s).")
+    p.add_argument("--M",       type=float, required=True,
+                   help="Total released mass per unit area (g/cm^2).")
+    p.add_argument("--Nx",      type=int,   required=True,
+                   help="Number of spatial intervals (produces Nx+1 x-columns).")
+    p.add_argument("--Nt",      type=int,   required=True,
+                   help="Number of time steps (produces Nt+1 time rows).")
+    p.add_argument("--Tmax",    type=float, required=True,
+                   help="Total simulation time (s).")
+    p.add_argument("--M-terms", dest="M_terms", type=int, default=500,
+                   help="Fourier cosine terms in series solution (default: 500).")
+    p.add_argument("--csv-out", required=True,
+                   help="Path to write the generated concentration CSV.")
 
 def add_build_common_args(p: argparse.ArgumentParser) -> None:
-    p.add_argument("--template", required=True, help="Path to MCNP template file")
-    p.add_argument("--zaid-map", required=True, help="CSV: local_id,zaid")
-    p.add_argument("--fissile-fracs", required=True, help="CSV: local_id,fraction")
-    p.add_argument("--displace-fracs", required=True, help="CSV: local_id,fraction")
-    p.add_argument("--non-displace-fracs", required=True, help="CSV: local_id,fraction (may be empty)")
-    p.add_argument("--outdir", default="mcnp_outputs", help="Directory to write inputs")
-    p.add_argument("--zip-name", default="mcnp_inputs_all_times.zip", help="Final zip filename")
-    p.add_argument("--bin-width", type=float, default=0.10, help="Bin thickness (same units as CSV x)")
-    p.add_argument("--mf-min", type=float, default=1e-12, help="Min mass fraction to print in m-cards")
-    p.add_argument("--media-density", type=float, default=1.0, help="Host density (g/cc)")
-    p.add_argument("--fissile-density", type=float, default=10.5, help="Fissile density (g/cc)")
-    p.add_argument("--media-porosity", type=float, default=1.0, help="Media porosity (0..1)")
-    p.add_argument("--clip-neg", dest="clip_neg", action="store_true", default=True, help="Clip negative concentrations (default)")
-    p.add_argument("--no-clip-neg", dest="clip_neg", action="store_false", help="Do not clip negatives")
-    p.add_argument("--renormalize", dest="renormalize", action="store_true", default=True, help="Renormalize mass on half-domain (default)")
-    p.add_argument("--no-renormalize", dest="renormalize", action="store_false", help="Do not renormalize")
-    p.add_argument("--center-is-x0", dest="center_is_x0", action="store_true", default=True, help="Split at center (default)")
-    p.add_argument("--no-center-is-x0", dest="center_is_x0", action="store_false", help="Split at min x instead")
-    p.add_argument("--x0-override", type=float, default=None, help="Explicit x0 location (same units as x)")
-    p.add_argument("--quiet", action="store_true", help="Reduce console output")
+    """
+    Builder inputs — recommended CSV units to avoid conversions:
+      x in cm, concentration in g/cc.
+    """
+    p.add_argument("--template",            required=True,
+                   help="Path to MCNP template file with sentinel tags.")
+    p.add_argument("--zaid-map",            required=True,
+                   help="CSV mapping: local_id,zaid (e.g., 1,92235.00c).")
+    p.add_argument("--fissile-fracs",       required=True,
+                   help="CSV: local_id,fraction — composition within fissile pool.")
+    p.add_argument("--displace-fracs",      required=True,
+                   help="CSV: local_id,fraction — host DISPLACEABLE pool fractions.")
+    p.add_argument("--non-displace-fracs",  required=True,
+                   help="CSV: local_id,fraction — host NON-DISPLACEABLE pool fractions (may be empty).")
 
-    #Terminal layer controls
+    p.add_argument("--outdir",   default="mcnp_outputs",
+                   help="Directory to write inputs (default: mcnp_outputs).")
+    p.add_argument("--zip-name", default="mcnp_inputs_all_times.zip",
+                   help="Name of the ZIP archive for all generated inputs.")
+
+    p.add_argument("--bin-width", type=float, default=0.10,
+                   help="Bin thickness for layering (same units as CSV x in cm).")
+    p.add_argument("--mf-min",    type=float, default=1e-12,
+                   help="Minimum mass fraction to print in m-cards (entries below are dropped).")
+
+    p.add_argument("--media-density",   type=float, default=1.0,
+                   help="Host bulk density (g/cc).")
+    p.add_argument("--fissile-density", type=float, default=10.5,
+                   help="Fissile solid density (g/cc).")
+    p.add_argument("--media-porosity",  type=float, default=1.0,
+                   help="Host porosity in [0,1]. 1.0 means fully dense host (no void).")
+
+    p.add_argument("--clip-neg",        dest="clip_neg", action="store_true",  default=True,
+                   help="Clip negative CSV concentrations to 0 before binning (default).")
+    p.add_argument("--no-clip-neg",     dest="clip_neg", action="store_false",
+                   help="Do NOT clip negatives.")
+    p.add_argument("--renormalize",     dest="renormalize", action="store_true", default=True,
+                   help="Mass-conserve on right half after clipping (rescales to original integral).")
+    p.add_argument("--no-renormalize",  dest="renormalize", action="store_false",
+                   help="Do NOT renormalize.")
+
+    p.add_argument("--center-is-x0",    dest="center_is_x0", action="store_true",  default=True,
+                   help="Split the domain at its center (default).")
+    p.add_argument("--no-center-is-x0", dest="center_is_x0", action="store_false",
+                   help="Split at the minimum x instead.")
+    p.add_argument("--x0-override",     type=float, default=None,
+                   help="Explicit split plane x0 (same units as CSV x).")
+
+    p.add_argument("--quiet", action="store_true",
+                   help="Reduce console output.")
+
+    # Optional terminal layer
     p.add_argument("--add_terminal_layer", action="store_true",
-                   help="Append one thick layer after the last bin.")
+                   help="Append an extra layer after the last bin (e.g., buffer/reflector).")
     p.add_argument("--terminal_right", type=float, default=None,
-                   help="Absolute x of the extra layer’s right surface (same units as CSV x). "
-                        "If omitted, uses one more bin of the last width.")
+                   help="Right surface of the extra layer (same units as CSV x). "
+                        "Default: one more bin of last width.")
     p.add_argument("--terminal_conc", type=float, default=0.0,
-                   help="Concentration (CSV units) to assign to the extra layer (e.g., 0 for host-only)")
+                   help="Concentration for the extra layer (same units as CSV conc; recommended g/cc).")
 
-    # Optional unit overrides if your CSV is not from generate_concentration_csv()
-    p.add_argument("--x-to-cm", dest="x_to_cm", type=float, default=None,
-                   help="Multiply CSV x by this to get cm for surfaces (e.g., 100 if x is in meters; 1 if already cm).")
-    p.add_argument("--conc-to-gcc", dest="conc_to_gcc", type=float, default=None,
-                   help="Multiply CSV concentration by this to get g/cc (e.g., 0.001 if CSV is kg/m^3; 1 if already g/cc).")
+    # Advanced (only needed if your CSV uses OTHER units)
+    p.add_argument("--x-to-cm",      dest="x_to_cm",      type=float, default=None,
+                   help="[Advanced] Multiply CSV x by this to get cm for surfaces. "
+                        "Examples: 100 if CSV x is meters; 1 if already cm.")
+    p.add_argument("--conc-to-gcc",  dest="conc_to_gcc",  type=float, default=None,
+                   help="[Advanced] Multiply CSV concentration by this to get g/cc. "
+                        "Examples: 0.001 if CSV is kg/m^3; 1 if already g/cc.")
 
 
 def main():
