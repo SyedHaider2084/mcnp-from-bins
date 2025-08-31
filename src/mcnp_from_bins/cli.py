@@ -514,7 +514,7 @@ def build_inputs_for_all_times(
     """
     #Prepare template
     template_text = ensure_surfaces(template_text)
-    template_text = sanitize_materials_area(template_text)
+    
     template_original = template_text
 
     if "time" not in df.columns:
