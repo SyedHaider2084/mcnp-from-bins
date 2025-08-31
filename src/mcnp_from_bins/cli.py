@@ -250,7 +250,7 @@ def GetComponentFractions(
     mf_min: float = 1e-12,
 ) -> Tuple[List[Tuple[int, float]], float]:
     """
-    Core mixture model with CORRECT host normalization.
+    Core mixture model with host normalization.
 
     The host is split into two pools:
       - displaceable (D)
@@ -275,10 +275,10 @@ def GetComponentFractions(
     if concentration < 0:
         raise ValueError("concentration must be >= 0.")
 
-    # ---- Normalize fissile split (still within fissile pool only) ----
-    f = _norm(fissilefracs)  # {id: fraction within fissile pool}
+    #Normalize fissile split (within fissile pool only) 
+    f = _norm(fissilefracs)  #{id: fraction within fissile pool}
 
-    # ---- Build raw maps for host pools (allow repeated ids by summing) ----
+    #Build raw maps for host pools(allow repeated ids by summing) 
     def _accumulate(pairs: List[Tuple[int, float]]) -> Dict[int, float]:
         out: Dict[int, float] = {}
         for ii, v in pairs:
@@ -294,7 +294,7 @@ def GetComponentFractions(
     n_total = sum(n_raw.values())
     host_total = d_total + n_total
 
-    # Host group fractions (over the host mass only). These sum to 1 if host_total>0.
+    #Host group fractions(over the host mass only). These sum to 1 if host_total>0.
     if host_total > 0.0:
         d_group = d_total / host_total
         n_group = n_total / host_total
@@ -302,49 +302,49 @@ def GetComponentFractions(
         d_group = 0.0
         n_group = 0.0
 
-    # Within-pool splits for species apportioning inside each host pool
+    #Within-pool splits for species apportioning inside each host pool
     d_within = {ii: v / d_total for ii, v in d_raw.items()} if d_total > 0 else {}
     n_within = {ii: v / n_total for ii, v in n_raw.items()} if n_total > 0 else {}
 
-    # ---- Displacement/porosity scaling for the displaceable pool ----
-    # Remaining displaceable volume fraction (linear model)
+    #Displacement/porosity scaling for the displaceable pool 
+    #Remaining displaceable volume fraction (linear model)
     if media_porosity > 0.0:
         v_rem = (media_porosity - concentration / fissile_density) / media_porosity
         v_rem = max(0.0, min(1.0, v_rem))
     else:
-        v_rem = 1.0  # degenerate porosity=0 path; no scaling division
-    # Partial densities
+        v_rem = 1.0  #degenerate porosity=0 path; no scaling division
+    #Partial densities
     rho_f  = concentration
     rho_d  = media_density * d_group * v_rem
     rho_nd = media_density * n_group
 
-    # Bulk mixture density
+    #Bulk mixture density
     rho = rho_f + rho_d + rho_nd
     if rho <= 0.0:
         return [], 0.0
 
-    # ---- Accumulate per-species mass-per-volume and convert to mass fractions ----
+    #Accumulate per-species mass-per-volume and convert to mass fractions 
     mass: Dict[int, float] = {}
 
-    # Fissile species (within fissile pool)
+    #Fissile species (within fissile pool)
     for ii, mf in f.items():
-        part = mf * rho_f  # mf is within the fissile pool
+        part = mf * rho_f  #mf is within the fissile pool
         if part > 0.0:
             mass[ii] = mass.get(ii, 0.0) + part
 
-    # Displaceable host species (apportioned within the D pool)
+    #Displaceable host species (apportioned within the D pool)
     for ii, mf in d_within.items():
-        part = mf * rho_d  # mf is within the D pool
+        part = mf * rho_d  #mf is within the D pool
         if part > 0.0:
             mass[ii] = mass.get(ii, 0.0) + part
 
-    # Non-displaceable host species (apportioned within the N pool)
+    #Non-displaceable host species (apportioned within the N pool)
     for ii, mf in n_within.items():
         part = mf * rho_nd  # mf is within the N pool
         if part > 0.0:
             mass[ii] = mass.get(ii, 0.0) + part
 
-    # Convert to mass fractions, drop tiny entries, renormalize
+    #Convert to mass fractions, drop tiny entries, renormalize
     combined: List[Tuple[int, float]] = []
     for ii in sorted(mass):
         mf = mass[ii] / rho
@@ -390,7 +390,7 @@ def parse_x_columns(df: pd.DataFrame) -> np.ndarray:
 #Template helpers (Surface/Material/Cell blocks)
 def ensure_surfaces(txt: str) -> str:
     """
-    Lightweight validator: only require that the three sentinel tokens exist
+    Light validator: only require that the three sentinel tokens exist
     somewhere in the template (even if they are on commented lines).
     """
     required = ("#surfacecardsend#", "#matcardscardsend#", "#cellcardsend#")
@@ -405,8 +405,6 @@ def ensure_surfaces(txt: str) -> str:
 
 
 
-
-
 def AddLayer(
     template_text: str,
     *,
@@ -414,15 +412,15 @@ def AddLayer(
     x_left: float,
     x_right: float,
     combined_mass_fracs: List[Tuple[int, float]],
-    combined_density: float,          # mixture bulk density (g/cc)
+    combined_density: float,          #mixture bulk density (g/cc)
     lateral_surfaces=(102, -103, 104, -105),
-    world_cell_num=1000,              # reserved for future use; not modified here
-    row_cell_num=999,                 # id for the ROW/void cell that closes +x
+    world_cell_num=1000,              #reserved for future use; not modified here
+    row_cell_num=999,                 #id for the ROW/void cell that closes +x
     fmt_digits=6,
     zaid_map: Optional[Dict[int, str]] = None,
     mf_min_print: float = 1e-12,
-    x_to_cm: float = 1.0,             # convert CSV x-units -> cm for MCNP PX surfaces
-    fissile_mass_fraction: Optional[float] = None,  # TRUE fissile mf in mixture (ρ_fiss / ρ_mix); used only for a comment tag
+    x_to_cm: float = 1.0,             #convert CSV x-units -> cm for MCNP PX surfaces
+    fissile_mass_fraction: Optional[float] = None,  #TRUE fissile mf in mixture (ρ_fiss / ρ_mix)
 ) -> str:
     """
     Insert one MCNP 'layer' (a slab in x) into the template.
@@ -432,17 +430,17 @@ def AddLayer(
     1) SURFACES: Adds two PX planes that bound this layer in x:
          left  = 1000 + (layer_idx - 1)
          right = 1000 +  layer_idx
-       For the first layer only, a left plane is inserted *unless* a surface 1000
+       For the first layer only, a left plane is inserted unless a surface 1000
        is already present. Coordinates are written in centimeters (using x_to_cm).
 
     2) MATERIAL (m-card): Emits an m<cell_id> block whose isotope entries are the
-       *combined* mass fractions for this layer. MCNP expects *negative* numbers
+       combined mass fractions for this layer. MCNP expects *negative* numbers
        for weight fractions, so we print -mf.
 
     3) CELL LINE: Adds the cell that occupies the x-interval between left/right PX
        and is bounded laterally by 'lateral_surfaces' (e.g., ±Y, ±Z reflectors).
        Density is set to -combined_density (g/cc). We optionally append a
-       comment tag with the fissile *areal mass* (= total areal mass × fissile mf).
+       comment tag with the fissile areal mass (= total areal mass × fissile mf) for validation.
 
     4) ROW CELL: Ensures a single “rest-of-world”/void cell follows the last layer
        by (a) removing any existing row_cell_num line and (b) inserting one that
@@ -452,7 +450,7 @@ def AddLayer(
     --------------------------
     - The template contains the sentinels:
         #surfacecardsend#   #matcardscardsend#   #cellcardsend#
-      These are *not* printed to the final deck (they are removed later).
+      These are not printed to the final deck (they are removed later).
     - Surface numbering scheme is sequential: 1000, 1001, 1002, ...
       where the right surface id equals the cell id for convenience.
     - 'zaid_map' maps local species ids to MCNP ZAIDs ('ZZAAA.##c').
@@ -462,12 +460,12 @@ def AddLayer(
     x_left, x_right : float
         Bin edges in the same units as the CSV x; they’re multiplied by x_to_cm.
     combined_mass_fracs : list[(local_id, mf)]
-        Final per-species *mass fractions* of the mixture for this layer.
+        Final per-species mass fractions of the mixture for this layer.
     combined_density : float
         Bulk mixture density (g/cc) for this layer.
     fissile_mass_fraction : Optional[float]
         If provided, used only to annotate the cell line with "$fiss_areal:...".
-        MCNP ignores comments; this is for human readability / post-processing.
+        MCNP ignores comments; this is for user readability / post-processing.
 
     Returns
     -------
@@ -475,7 +473,7 @@ def AddLayer(
         Updated template text with this layer’s surfaces, m-card, cell line,
         and refreshed ROW cell inserted before their respective sentinel tags.
     """
-    # --- small helper: insert a text block immediately before a sentinel tag ---
+    #helper: insert a text block immediately before a sentinel tag 
     def insert_before(tag: str, block: str, txt: str) -> str:
         i = txt.find(tag)
         if i < 0:
@@ -485,77 +483,74 @@ def AddLayer(
             prefix += "\n"
         return prefix + block + ("" if block.endswith("\n") else "\n") + suffix
 
-    # --- small helper: format numbers (plain for moderate magnitude, sci otherwise) ---
+    #helper: format numbers (plain for moderate magnitude) 
     def fnum(v: float) -> str:
         return f"{v:.{fmt_digits}f}" if 1e-3 <= abs(v) < 1e4 else f"{v:.6E}"
 
-    # ---------------------------
-    # 1) SURFACES (PX planes in x)
-    # ---------------------------
-    # Numbering: the cell id equals the right surface id (convenient convention).
+  
+    #SURFACES (PX planes in x)
+
+    #Numbering:the cell id equals the right surface id (convenient convention we use).
     left_id  = 1000 + layer_idx - 1
     right_id = 1000 + layer_idx
     cell_id  = right_id
 
-    # Convert bin edges to cm for MCNP geometry.
+    #Convert bin edges to cm for MCNP geometry
     x_left_cm  = float(x_left)  * x_to_cm
     x_right_cm = float(x_right) * x_to_cm
 
-    # Build the surface card lines we need for this layer.
+    #Build the surface card lines we need for this layer.
     surf_lines = []
     if layer_idx == 1:
-        # For the first layer, emit the left boundary unless 1000 already exists
-        # somewhere in the template (some users pre-define it).
+        #For the first layer, emit the left boundary unless 1000 already exists
+        #somewhere in the template (some users pre-define it).
         already_has_1000 = re.search(r"(?m)^\s*\*?\s*1000\b", template_text) is not None
         if not already_has_1000:
             surf_lines.append(f"{left_id}  PX {fnum(x_left_cm)}")
-    # Every layer gets its right boundary.
+    #Every layer gets its right boundary.
     surf_lines.append(f"{right_id} PX {fnum(x_right_cm)}")
 
-    # Insert the new surfaces before the '#surfacecardsend#' sentinel.
+    #Insert the new surfaces before the '#surfacecardsend#' sentinel.
     if surf_lines:
         template_text = insert_before("#surfacecardsend#", "\n".join(surf_lines) + "\n", template_text)
 
-    # --------------------------
-    # 2) MATERIAL CARD (m-card)
-    # --------------------------
-    # Validate map -> ZAID strings used on the m-card.
+   
+    #MATERIAL CARD (m-card). Validate map->ZAID strings used on the m-card
     if zaid_map is None:
         raise ValueError("Provide ZAID map {local_id: 'ZZAAA.00c'}.")
 
-    # m<cell_id> &   (continuation style)
+    #m<cell_id> & 
     m_lines = [f"m{cell_id} &"]
     for ii, mf in combined_mass_fracs:
         if mf <= mf_min_print:
-            continue  # suppress extremely tiny fractions
+            continue  #suppress extremely tiny fractions
         if ii not in zaid_map:
             raise KeyError(f"No ZAID mapping for local id {ii}.")
-        # MCNP convention: negative values indicate weight fractions.
+        #MCNP convention: negative values indicate weight fractions.
         m_lines.append(f"     {zaid_map[ii]}  {-mf:.8E}")
 
     template_text = insert_before("#matcardscardsend#", "\n".join(m_lines) + "\n", template_text)
 
-    # ----------------------------
-    # 3) CELL LINE (the slab cell)
-    # ----------------------------
-    # Lateral boundary surfaces (e.g., Y and Z reflectors/voids) are passed in.
+  
+    #CELL LINE(the slab cell)
+  #Lateral boundary surfaces (example Y and Z reflectors/voids) are passed in.
     lat = " ".join(str(s) for s in lateral_surfaces)
 
-    # Areal mass bookkeeping (for a helpful comment tag):
-    # thickness in cm × density in g/cc = g/cm^2
+    #Areal mass bookkeeping (for a helpful comment tag):
+    #thickness in cm × density in g/cc = g/cm^2
     thickness_cm = max(0.0, x_right_cm - x_left_cm)
     areal_mass_total = max(0.0, float(combined_density)) * thickness_cm
 
     fiss_str = ""
     if fissile_mass_fraction is not None:
-        # TRUE fissile areal mass = total areal mass × fissile mass fraction.
+        #fissile areal mass = total areal mass × fissile mass fraction.
         fiss_areal = areal_mass_total * float(fissile_mass_fraction)
-        # Purely a comment (not read by MCNP); useful for audits/post-proc.
+        #Purely a comment (not read by MCNP); useful for audits/post-proc.
         fiss_str = f" $fiss_areal:{fnum(fiss_areal)} g/cm^2"
-        # If you also want the total areal mass, you could append it too:
-        # fiss_str = f" $areal_mass:{fnum(areal_mass_total)} g/cm^2 $fiss_areal:{fnum(fiss_areal)} g/cm^2"
+        #If you also want the total areal mass, you could append it too:
+        #fiss_str = f" $areal_mass:{fnum(areal_mass_total)} g/cm^2 $fiss_areal:{fnum(fiss_areal)} g/cm^2"
 
-    # Build and insert the cell card for this layer. Negative density per MCNP.
+     #Build and insert the cell card for this layer. Negative density per MCNP.
     cell_line = (
         f"{cell_id}  {cell_id}  {-combined_density:.6f} "
         f"{left_id} -{right_id} {lat} imp:n=1"
@@ -563,17 +558,16 @@ def AddLayer(
     )
     template_text = insert_before("#cellcardsend#", cell_line + "\n", template_text)
 
-    # ------------------------------------------
-    # 4) ROW CELL (void outside the last surface)
-    # ------------------------------------------
-    # Keep exactly one ROW cell that starts at the most recent 'right_id'.
+    #ROW CELL
+    
+    #Keep exactly one ROW cell that starts at the most recent 'right_id'.
     row_line = f"{row_cell_num}  0  {right_id} {lat} imp:n=0"
 
-    # Remove any previous instance of the ROW cell (same id) to avoid duplicates.
+    #Remove any previous instance of the ROW cell (same id) to avoid duplicates.
     row_pattern = re.compile(rf"(?m)^\s*{row_cell_num}\s+0\b.*\n?")
     template_text = row_pattern.sub("", template_text)
 
-    # Re-insert the ROW cell just before '#cellcardsend#'.
+    #Re-insert the ROW cell just before '#cellcardsend#'.
     template_text = insert_before("#cellcardsend#", row_line + "\n", template_text)
 
     return template_text
@@ -657,13 +651,13 @@ def generate_concentration_csv(
     t = np.linspace(0, Tmax, Nt + 1)
 
     def C_xt(x_val, t_val, M, L, De, M_terms):
-        # Series WITHOUT (-1)^m because the source is centered at x=0.
+        #Series WITHOUT (-1)^m because the source is centered at x=0.
         m = np.arange(1, M_terms + 1, dtype=float)
-        # Vectorized cosine sum for speed
+        #Vectorized cosine sum for speed
         cos_part = np.cos(2 * np.pi * m[:, None] * x_val / L) if np.ndim(x_val) else np.cos(2 * np.pi * m * x_val / L)
         decay = np.exp(-De * (2 * np.pi * m / L) ** 2 * t_val)
         series_sum = np.sum((cos_part.T * decay).T, axis=0) if np.ndim(x_val) else np.sum(cos_part * decay)
-        return M / L + (2 * M / L) * series_sum  # units: g/cm^3
+        return M / L + (2 * M / L) * series_sum  #units: g/cm^3
 
     C_vals = np.zeros((Nt + 1, Nx + 1), dtype=float)
     for i, ti in enumerate(t):
@@ -707,17 +701,17 @@ def build_inputs_for_all_times(
     add_terminal_layer: bool = False,
     terminal_right: Optional[float] = None,
     terminal_conc: Optional[float] = None,
-    x_to_cm_for_surfaces: float = 1.0,   # CSV x units -> cm (1.0 if CSV already cm; 100 if meters)
-    conc_to_gcc: float = 1.0,            # CSV conc units -> g/cc (e.g., 0.001 if kg/m^3)
+    x_to_cm_for_surfaces: float = 1.0,   #CSV x units -> cm (1.0 if user supplied units in cm; 100 if meters)
+    conc_to_gcc: float = 1.0,            #CSV conc units -> g/cc (e.g., 0.001 if user supplied units in kg,m)
 ) -> List[Tuple[str, str]]:
     """
     Build one MCNP input deck per time row in a concentration CSV.
 
-    What this does (high level)
+    What this does 
     ---------------------------
     For each time 't' in the CSV:
       1) Parse/sort spatial coordinates (x) and the concentration profile C(x,t).
-      2) Optionally clip negative C to zero, and (optionally) renormalize the *right-half*
+      2) Optionally clip negative C to zero, and (optionally) renormalize the right-half
          mass so that the clipped profile preserves the original (unclipped) mass.
       3) Bin the right half-domain into slabs of width 'bin_width' and average C in each bin.
       4) Convert each bin’s concentration to g/cc (via conc_to_gcc) and compute a mixture:
@@ -732,7 +726,7 @@ def build_inputs_for_all_times(
         MCNP template text. Must include the sentinels: #surfacecardsend#, #matcardscardsend#, #cellcardsend#.
     df : pd.DataFrame
         CSV as DataFrame with a 'time' column and columns named 'x=<number>' (or bare numeric headers).
-        Values are concentrations in *CSV units* (converted later via 'conc_to_gcc').
+        Values are concentrations in CSV units (converted later if required via 'conc_to_gcc').
     bin_width : float
         Spatial bin thickness in the same x-units as the CSV.
     clip_neg : bool
@@ -757,7 +751,7 @@ def build_inputs_for_all_times(
     Returns
     -------
     List[(filename, filetext)]
-        One (name, text) pair per time row, suitable for writing to disk.
+        One (name, text) pair per time row.
 
     Notes on mass conservation step
     -------------------------------
@@ -767,14 +761,14 @@ def build_inputs_for_all_times(
         scale = M_unclipped / M_clipped
     to preserve original mass while enforcing non-negativity.
     """
-    # ---- Prepare a clean template copy; validate that required sentinels exist ----
+    #Prepare a clean template copy; validate that required sentinels exist
     template_text = ensure_surfaces(template_text)
     template_original = template_text
 
     if "time" not in df.columns:
         raise ValueError("CSV must have a 'time' column.")
 
-    # ---- Parse and sort spatial coordinates from headers; compute row order accordingly ----
+    #Parse and sort spatial coordinates from headers; compute row order accordingly 
     x_columns = [c for c in df.columns if c != "time"]
     x_coords = parse_x_columns(df[["time"] + x_columns])
     sort_idx = np.argsort(x_coords)
@@ -789,10 +783,10 @@ def build_inputs_for_all_times(
 
         text_working = template_original
 
-        # Concentration row (aligned to ascending x_coords), still in CSV units
+        # Concentration row (aligned to ascending x_coords), still in user supplied CSV units
         conc_row_csv_units = df.iloc[row_idx][x_columns].values.astype(float)[sort_idx]
 
-        # ---- Choose split point x0 and restrict to the right half (x >= x0) ----
+        #Choose split point x0 and restrict to the right half (x >= x0) 
         if center_is_x0 and x0_override is None:
             x0 = 0.5 * (x_coords[0] + x_coords[-1])
         else:
@@ -805,19 +799,19 @@ def build_inputs_for_all_times(
         x_right_half = x_coords[right_mask]
         conc_right_half_csv = conc_row_csv_units[right_mask]
 
-        # ---- Mass conservation (right half only) with optional clipping + renormalization ----
-        mass_half_unclipped = np.trapezoid(conc_right_half_csv, x_right_half)  # before clipping
+        #Mass conservation (right half only assuming symettry) with optional clipping + renormalization
+        mass_half_unclipped = np.trapezoid(conc_right_half_csv, x_right_half)  #before clipping
         conc_right_half_working = np.clip(conc_right_half_csv, 0.0, None) if clip_neg else conc_right_half_csv
-        mass_half_clipped = np.trapezoid(conc_right_half_working, x_right_half)  # after clipping
+        mass_half_clipped = np.trapezoid(conc_right_half_working, x_right_half)  #after clipping
 
         if renormalize and mass_half_clipped > 0.0:
             scale = mass_half_unclipped / mass_half_clipped
-            conc_right_half_working = conc_right_half_working * scale  # preserve total mass after enforcing non-negativity
+            conc_right_half_working = conc_right_half_working * scale  #preserve total mass after enforcing non-negativity
 
-        # ---- Build uniform bins on the right half and average concentration in each bin ----
+        #Build uniform bins on the right half and average concentration in each bin 
         x_min, x_max = x_right_half[0], x_right_half[-1]
         bin_edges = np.arange(x_min, x_max + 1e-12, bin_width)
-        if bin_edges[-1] < x_max - 1e-12:  # ensure we include the last coordinate
+        if bin_edges[-1] < x_max - 1e-12:  #ensure we include the last coordinate
             bin_edges = np.append(bin_edges, x_max)
 
         bin_left_edges = bin_edges[:-1]
@@ -827,7 +821,7 @@ def build_inputs_for_all_times(
         for left_edge, right_edge in zip(bin_left_edges, bin_right_edges):
             in_bin = (x_right_half >= left_edge) & (x_right_half <= right_edge)
             if not np.any(in_bin):
-                # fallback to nearest neighbor to the bin center
+                #fallback to nearest neighbor to the bin center
                 j = int(np.argmin(np.abs(x_right_half - 0.5 * (left_edge + right_edge))))
                 bin_conc_csv_units.append(float(conc_right_half_working[j]))
             else:
@@ -835,31 +829,31 @@ def build_inputs_for_all_times(
 
         bin_conc_csv_units = np.clip(np.asarray(bin_conc_csv_units, dtype=float), 0.0, None)
 
-        # ---- Emit one layer per bin ----
+        #Emit one layer per bin 
         layer_count = 0
         for k, (left_edge, right_edge, conc_csv) in enumerate(
             zip(bin_left_edges, bin_right_edges, bin_conc_csv_units), start=1
         ):
-            # Convert CSV concentration -> g/cc for the mixture model
+            #Convert CSV concentration -> g/cc for the mixture model
             conc_gcc = float(conc_csv) * conc_to_gcc
 
-            # Compute mixture: per-isotope mass fractions and bulk density
+            #Compute mixture: per-isotope mass fractions and bulk density
             cell_mass_fractions, combined_density = GetComponentFractions(
-                concentration=conc_gcc,                    # g/cc
+                concentration=conc_gcc,                    #g/cc
                 fissilefracs=fissilefracs,
                 displacemediumfracs=displacemediumfracs,
                 nondisplacedfracs=nondisplacedfracs,
-                media_density=media_density,              # g/cc
-                fissile_density=fissile_density,          # g/cc
+                media_density=media_density,              #g/cc
+                fissile_density=fissile_density,          #g/cc
                 media_porosity=media_porosity,
                 mf_min=mf_min_print,
             )
 
-            # True fissile mass fraction for annotation: (ρ_fiss / ρ_mix)
+            #fissile mass fraction for annotation: (ρ_fiss / ρ_mix)
             fissile_mass_fraction = (conc_gcc / combined_density) if combined_density > 0.0 else 0.0
             fissile_mass_fraction = max(0.0, min(1.0, fissile_mass_fraction))
 
-            # Append this bin as a layer into the template
+            #Append this bin as a layer into the template
             text_working = AddLayer(
                 text_working,
                 layer_idx=k,
@@ -879,7 +873,7 @@ def build_inputs_for_all_times(
 
         last_layer_idx = layer_count
 
-        # ---- Optional terminal layer after the last bin (e.g., long buffer) ----
+        #Optional terminal layer after the last bin (example long buffer) 
         if add_terminal_layer:
             if layer_count == 0:
                 raise ValueError("No layers were generated; cannot append a terminal layer.")
@@ -918,10 +912,10 @@ def build_inputs_for_all_times(
             )
             layer_count += 1
 
-        # ---- Final tidy-ups on the generated text ----
+        #Final tidy-ups on the generated text 
         text_working = re.sub(r"\n{3,}", "\n\n", text_working)
         text_working = add_mt_after_mcards(text_working, "H-H2O.40t  u-uo2.40t")
-        # Remove sentinels now that we are finished inserting blocks
+        #Remove sentinels now that we are finished inserting blocks
         text_working = re.sub(r"(?m)^#(?:cellcardsend|surfacecardsend|matcardscardsend)#.*\n?", "", text_working)
 
         out_name = f"Slab_t{t_val:.6f}s.i"
@@ -957,7 +951,7 @@ def run_build_from_csv(
     add_terminal_layer: bool = False,
     terminal_right: Optional[float] = None,
     terminal_conc: Optional[float] = None,
-    # Unit control knobs (change only if user provided units in meters):
+    #Unit control knobs (change only if user provided units in meters):
     x_to_cm_for_surfaces: float = 1.0,    #if length/x is provided in meters, pass 100.0
     conc_to_gcc: float = 1,           #if conc is kg/m^3, 0.001 -> g/cc
 ) -> None:
@@ -1062,7 +1056,7 @@ def run_gen_build(args) -> None:
         terminal_right=args.terminal_right,
         terminal_conc=args.terminal_conc,
         x_to_cm_for_surfaces=1.0,   #no unit conversation when user supplies parameters in length in cm,De in cm^2/s 
-        conc_to_gcc=1,            # and mass in g
+        conc_to_gcc=1,            #and mass in g
     )
 
 
@@ -1120,7 +1114,7 @@ def add_build_common_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--fissile-density", type=float, default=10.5,
                    help="Fissile solid density (g/cc).")
     p.add_argument("--media-porosity",  type=float, default=1.0,
-                   help="Host porosity in [0,1]. 1.0 means fully dense host (no void).")
+                   help="Host porosity in [0,1]. 1.0 means fully dense host.")
 
     p.add_argument("--clip-neg",        dest="clip_neg", action="store_true",  default=True,
                    help="Clip negative CSV concentrations to 0 before binning (default).")
@@ -1150,7 +1144,7 @@ def add_build_common_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--terminal_conc", type=float, default=0.0,
                    help="Concentration for the extra layer (same units as CSV conc; recommended g/cc).")
 
-    # Advanced (only needed if your CSV uses OTHER units)
+    # Advanced(only needed if you supplied CSV with m and kg)
     p.add_argument("--x-to-cm",      dest="x_to_cm",      type=float, default=None,
                    help="[Advanced] Multiply CSV x by this to get cm for surfaces. "
                         "Examples: 100 if CSV x is meters; 1 if already cm.")
