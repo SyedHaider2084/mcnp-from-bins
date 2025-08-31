@@ -489,8 +489,6 @@ def add_mt_after_mcards(txt: str, cmt_text: str = "H-H2O.40t  u-uo2.40t") -> str
 
 
 
-# Concentration CSV generator(Fourier cosine series solution)
-
 def generate_concentration_csv(
     *,
     L: float,
@@ -504,34 +502,61 @@ def generate_concentration_csv(
     quiet: bool = False,
 ) -> str:
     """
-    Generate a CSV with columns: time, x=..., x=..., ...
+    Generate a concentration CSV using a 1-D slab, Fourier–cosine series solution.
 
-    Domain and units
-    ----------------
-    - Spatial domain is [-L/2, L/2].
-    - M is "total released mass per unit area".
-    - The series solution here produces C(x,t) with units 
+    Parameters
+    ----------
+    L : float
+        Slab length [m]. The spatial domain is [-L/2, L/2].
+    De : float
+        Effective diffusivity [m^2/s].
+    M : float
+        Total released mass per unit area [kg/m^2]. In this cosine series,
+        C(x,t) scales as M/L, so the concentration has units [kg/m^3].
+    Nx : int
+        Number of equal spatial intervals. The CSV gets Nx+1 x-columns (bin edges).
+    Nt : int
+        Number of time steps. The CSV gets Nt+1 time rows from t=0 to Tmax.
+    Tmax : float
+        Final time [s].
+    M_terms : int
+        Number of Fourier cosine terms to include in the truncated series.
+        Larger means more accurate but slower.
+    csv_out : str
+        Output path for the generated CSV.
+    quiet : bool, optional
+        If True, suppress the console message confirming the output file.
 
-    IMPORTANT: Downstream we need concentration in g/cc.
-    1 kg/m^3 == 0.001 g/cc. The build() step converts (see 'conc_to_gcc').
+    Returns
+    -------
+    str
+        The path written (csv_out).
+
+    Notes
+    -----
+    - Output CSV schema:
+        time, x=<x0>, x=<x1>, ..., x=<x_Nx>
+      where x_k are the (Nx+1) coordinates from -L/2 to L/2.
+    - The resulting C(x,t) is in [kg/m^3]. If downstream code expects [g/cc],
+      multiply by 0.001 (1 kg/m^3 = 0.001 g/cc) when consuming the CSV.
+
     """
-    x = np.linspace(-L/2, L/2, Nx + 1)     
-    t = np.linspace(0, Tmax, Nt + 1)       # s
+    x = np.linspace(-L/2, L/2, Nx + 1)
+    t = np.linspace(0, Tmax, Nt + 1)
 
     def C_xt(x_val, t_val, M, L, De, M_terms):
-        #Series WITHOUT (-1)^m because source is centered at x=0
+        # Series WITHOUT (-1)^m because the source is centered at x=0.
         m = np.arange(1, M_terms + 1, dtype=float)
-        #vectorized sum for speed
+        # Vectorized cosine sum for speed
         cos_part = np.cos(2 * np.pi * m[:, None] * x_val / L) if np.ndim(x_val) else np.cos(2 * np.pi * m * x_val / L)
         decay = np.exp(-De * (2 * np.pi * m / L) ** 2 * t_val)
         series_sum = np.sum((cos_part.T * decay).T, axis=0) if np.ndim(x_val) else np.sum(cos_part * decay)
-        return M / L + (2 * M / L) * series_sum
+        return M / L + (2 * M / L) * series_sum  # units: kg/m^3
 
-    C_vals = np.zeros((Nt + 1, Nx + 1), dtype=float) 
+    C_vals = np.zeros((Nt + 1, Nx + 1), dtype=float)
     for i, ti in enumerate(t):
         C_vals[i, :] = C_xt(x, ti, M, L, De, M_terms)
 
-    
     df = pd.DataFrame(C_vals, columns=[f"x={xi:.6f}" for xi in x])
     df.insert(0, "time", t)
     os.makedirs(os.path.dirname(csv_out) or ".", exist_ok=True)
@@ -540,6 +565,7 @@ def generate_concentration_csv(
     if not quiet:
         print(f"[gen-csv] wrote: {csv_out}")
     return csv_out
+
 
 
 #Build MCNP inputs for every time slice
