@@ -595,140 +595,190 @@ def build_inputs_for_all_times(
     add_terminal_layer: bool = False,
     terminal_right: Optional[float] = None,
     terminal_conc: Optional[float] = None,
-    x_to_cm_for_surfaces: float = 1.0,   #CSV x units -> cm (1.0 if CSV already in cm; 100 if meters)
-    conc_to_gcc: float = 1,          #CSV conc units -> g/cc. 1 kg/m^3 = 0.001 g/cc
+    x_to_cm_for_surfaces: float = 1.0,   # CSV x units -> cm (1.0 if CSV already cm; 100 if meters)
+    conc_to_gcc: float = 1.0,            # CSV conc units -> g/cc (e.g., 0.001 if kg/m^3)
 ) -> List[Tuple[str, str]]:
     """
-    Build one MCNP input per time row in the concentration CSV.
+    Build one MCNP input deck per time row in a concentration CSV.
 
-    Key conversions
-    ---------------
-    - Concentration in CSV is assumed to be [kg/m^3] if produced by generate_concentration_csv().
-      We convert via conc_to_gcc (default 0.001) to [g/cc] for the mixture model.
-    - Coordinates written to MCNP surfaces are in centimeters. If CSV x is meters,
-      set x_to_cm_for_surfaces=100. If CSV x already in cm, set it to 1.0.
+    What this does (high level)
+    ---------------------------
+    For each time 't' in the CSV:
+      1) Parse/sort spatial coordinates (x) and the concentration profile C(x,t).
+      2) Optionally clip negative C to zero, and (optionally) renormalize the *right-half*
+         mass so that the clipped profile preserves the original (unclipped) mass.
+      3) Bin the right half-domain into slabs of width 'bin_width' and average C in each bin.
+      4) Convert each bin’s concentration to g/cc (via conc_to_gcc) and compute a mixture:
+           - combined per-isotope mass fractions (for the m-card),
+           - combined bulk density (for the cell card),
+           - true fissile mass fraction (ρ_fiss / ρ_mix) for optional areal-mass annotation.
+      5) Append surfaces, m-cards, and cell lines into a copy of the template and write out.
+
+    Inputs (units + intent)
+    -----------------------
+    template_text : str
+        MCNP template text. Must include the sentinels: #surfacecardsend#, #matcardscardsend#, #cellcardsend#.
+    df : pd.DataFrame
+        CSV as DataFrame with a 'time' column and columns named 'x=<number>' (or bare numeric headers).
+        Values are concentrations in *CSV units* (converted later via 'conc_to_gcc').
+    bin_width : float
+        Spatial bin thickness in the same x-units as the CSV.
+    clip_neg : bool
+        If True, negative concentrations are clipped to 0 before binning.
+    renormalize : bool
+        If True, after clipping we scale the profile on the right half so its mass matches
+        the original (unclipped) right-half mass.
+    center_is_x0 / x0_override : bool/float
+        Split the domain at x0. If center_is_x0 is True and x0_override is None, use mid-point;
+        else use x0_override or the minimum x if both False/None.
+    fissilefracs / displacemediumfracs / nondisplacedfracs :
+        Composition lists used by GetComponentFractions to build per-slab mixtures.
+    media_density / fissile_density / media_porosity :
+        Mixture model parameters (g/cc, g/cc, and 0..1 respectively).
+    lateral_surfaces, world_cell_num, row_cell_num, mf_min_print :
+        Geometry and printing controls passed to AddLayer.
+    x_to_cm_for_surfaces : float
+        Multiplier to convert CSV x-units → centimeters for MCNP PX surfaces.
+    conc_to_gcc : float
+        Multiplier to convert CSV concentration units → g/cc.
+
+    Returns
+    -------
+    List[(filename, filetext)]
+        One (name, text) pair per time row, suitable for writing to disk.
+
+    Notes on mass conservation step
+    -------------------------------
+    Let M_unclipped = ∫ C(x,t) dx over the right half *before* clipping,
+        M_clipped   = ∫ max(C,0) dx over the same region.
+    If 'renormalize' and M_clipped > 0, we scale the clipped profile by
+        scale = M_unclipped / M_clipped
+    to preserve original mass while enforcing non-negativity.
     """
-    #Prepare template
+    # ---- Prepare a clean template copy; validate that required sentinels exist ----
     template_text = ensure_surfaces(template_text)
-    
     template_original = template_text
 
     if "time" not in df.columns:
-        raise ValueError("CSV must have a 'time' column.'")
+        raise ValueError("CSV must have a 'time' column.")
 
-    #Parse/Sort coordinates by xa and align the row values the same way
-    x_cols = [c for c in df.columns if c != "time"]
-    x_vals = parse_x_columns(df[["time"] + x_cols])
-    order = np.argsort(x_vals)
-    x_vals = x_vals[order]
+    # ---- Parse and sort spatial coordinates from headers; compute row order accordingly ----
+    x_columns = [c for c in df.columns if c != "time"]
+    x_coords = parse_x_columns(df[["time"] + x_columns])
+    sort_idx = np.argsort(x_coords)
+    x_coords = x_coords[sort_idx]
     times = df["time"].values
 
-    out_pairs: List[Tuple[str, str]] = []
+    outputs: List[Tuple[str, str]] = []
 
-    for idx, t_actual in enumerate(times):
+    for row_idx, t_val in enumerate(times):
         if not quiet:
-            print(f"[build] t={t_actual:.6f}s …")
-        txt = template_original
+            print(f"[build] t={t_val:.6f}s …")
 
-        #Row concentrations ordered by x (similar to CSV units if not converted by changing x_to_cm_for_surfaces and conc_to_gcc)
-        C_row = df.iloc[idx][x_cols].values.astype(float)[order]
+        text_working = template_original
 
-        #Determine split point x0 (default = center of domain)
-        x = x_vals
-        x0 = (x[0] + x[-1]) / 2.0 if (center_is_x0 and x0_override is None) else (
-            x0_override if x0_override is not None else x[0]
-        )
-        if x0 < x[0] or x0 > x[-1]:
+        # Concentration row (aligned to ascending x_coords), still in CSV units
+        conc_row_csv_units = df.iloc[row_idx][x_columns].values.astype(float)[sort_idx]
+
+        # ---- Choose split point x0 and restrict to the right half (x >= x0) ----
+        if center_is_x0 and x0_override is None:
+            x0 = 0.5 * (x_coords[0] + x_coords[-1])
+        else:
+            x0 = x_coords[0] if x0_override is None else float(x0_override)
+
+        if not (x_coords[0] <= x0 <= x_coords[-1]):
             raise ValueError("x0 outside domain.")
-        mask_right = x >= x0
-        xR = x[mask_right]
-        CR = C_row[mask_right]  #right half-domain series
 
-        #Mass conservation conditioning on the right half (optional)
-        mass_half_before = np.trapezoid(CR, xR)
-        if clip_neg:
-            CR = np.clip(CR, 0.0, None)
-        mass_half_after = np.trapezoid(CR, xR)
-        if renormalize and mass_half_after > 0:
-            CR *= (mass_half_before / mass_half_after)
+        right_mask = x_coords >= x0
+        x_right_half = x_coords[right_mask]
+        conc_right_half_csv = conc_row_csv_units[right_mask]
 
-        #Build bins [lefts, rights] across the right half domain
-        x_min, x_max = xR[0], xR[-1]
-        edges = np.arange(x_min, x_max + 1e-12, bin_width)
-        if edges[-1] < x_max - 1e-12:
-            edges = np.append(edges, x_max)
-        lefts  = edges[:-1]
-        rights = edges[1:]
+        # ---- Mass conservation (right half only) with optional clipping + renormalization ----
+        mass_half_unclipped = np.trapezoid(conc_right_half_csv, x_right_half)  # before clipping
+        conc_right_half_working = np.clip(conc_right_half_csv, 0.0, None) if clip_neg else conc_right_half_csv
+        mass_half_clipped = np.trapezoid(conc_right_half_working, x_right_half)  # after clipping
 
-        #Average concentration per bin (still in CSV units)
-        c_bins = []
-        for xl, xr in zip(lefts, rights):
-            sel = (xR >= xl) & (xR <= xr)
-            if not np.any(sel):
-                # Fallback: nearest neighbor to bin center
-                j = int(np.argmin(np.abs(xR - 0.5 * (xl + xr))))
-                c_bins.append(CR[j])
+        if renormalize and mass_half_clipped > 0.0:
+            scale = mass_half_unclipped / mass_half_clipped
+            conc_right_half_working = conc_right_half_working * scale  # preserve total mass after enforcing non-negativity
+
+        # ---- Build uniform bins on the right half and average concentration in each bin ----
+        x_min, x_max = x_right_half[0], x_right_half[-1]
+        bin_edges = np.arange(x_min, x_max + 1e-12, bin_width)
+        if bin_edges[-1] < x_max - 1e-12:  # ensure we include the last coordinate
+            bin_edges = np.append(bin_edges, x_max)
+
+        bin_left_edges = bin_edges[:-1]
+        bin_right_edges = bin_edges[1:]
+
+        bin_conc_csv_units: List[float] = []
+        for left_edge, right_edge in zip(bin_left_edges, bin_right_edges):
+            in_bin = (x_right_half >= left_edge) & (x_right_half <= right_edge)
+            if not np.any(in_bin):
+                # fallback to nearest neighbor to the bin center
+                j = int(np.argmin(np.abs(x_right_half - 0.5 * (left_edge + right_edge))))
+                bin_conc_csv_units.append(float(conc_right_half_working[j]))
             else:
-                c_bins.append(float(np.mean(CR[sel])))
-        c_bins = np.array(c_bins, dtype=float)
-        c_bins = np.clip(c_bins, 0.0, None)
+                bin_conc_csv_units.append(float(np.mean(conc_right_half_working[in_bin])))
 
-        #Emit layers for each bin 
+        bin_conc_csv_units = np.clip(np.asarray(bin_conc_csv_units, dtype=float), 0.0, None)
+
+        # ---- Emit one layer per bin ----
         layer_count = 0
-        for k, (xl, xr, conc_csv_units) in enumerate(zip(lefts, rights, c_bins), start=1):
-            #Convert CSV concentration units -> g/cc for the mixture model
-            conc_gcc = float(conc_csv_units) * conc_to_gcc
+        for k, (left_edge, right_edge, conc_csv) in enumerate(
+            zip(bin_left_edges, bin_right_edges, bin_conc_csv_units), start=1
+        ):
+            # Convert CSV concentration -> g/cc for the mixture model
+            conc_gcc = float(conc_csv) * conc_to_gcc
 
-            #Compute combined composition and bulk density
-            mix, rho = GetComponentFractions(
-                concentration=conc_gcc,                    #g/cc
+            # Compute mixture: per-isotope mass fractions and bulk density
+            cell_mass_fractions, combined_density = GetComponentFractions(
+                concentration=conc_gcc,                    # g/cc
                 fissilefracs=fissilefracs,
                 displacemediumfracs=displacemediumfracs,
                 nondisplacedfracs=nondisplacedfracs,
-                media_density=media_density,              #g/cc
-                fissile_density=fissile_density,          #g/cc
+                media_density=media_density,              # g/cc
+                fissile_density=fissile_density,          # g/cc
                 media_porosity=media_porosity,
                 mf_min=mf_min_print,
             )
 
-            #TRUE fissile mass fraction = (ρ_fiss / ρ_mix) = conc_gcc / rho
-            f_fiss = (conc_gcc / rho) if rho > 0 else 0.0
-            f_fiss = max(0.0, min(1.0, f_fiss))
+            # True fissile mass fraction for annotation: (ρ_fiss / ρ_mix)
+            fissile_mass_fraction = (conc_gcc / combined_density) if combined_density > 0.0 else 0.0
+            fissile_mass_fraction = max(0.0, min(1.0, fissile_mass_fraction))
 
-            #Append this layer to the template
-            txt = AddLayer(
-                txt,
+            # Append this bin as a layer into the template
+            text_working = AddLayer(
+                text_working,
                 layer_idx=k,
-                x_left=float(xl),
-                x_right=float(xr),
-                combined_mass_fracs=mix,
-                combined_density=rho,
+                x_left=float(left_edge),
+                x_right=float(right_edge),
+                combined_mass_fracs=cell_mass_fractions,
+                combined_density=combined_density,
                 lateral_surfaces=lateral_surfaces,
                 world_cell_num=world_cell_num,
                 row_cell_num=row_cell_num,
                 zaid_map=zaid_map,
                 mf_min_print=mf_min_print,
                 x_to_cm=x_to_cm_for_surfaces,
-                fissile_mass_fraction=f_fiss,
+                fissile_mass_fraction=fissile_mass_fraction,
             )
             layer_count += 1
 
-        last_idx = layer_count
+        last_layer_idx = layer_count
 
-        #Optional terminal layer (example long reflective/void buffer after last bin)
+        # ---- Optional terminal layer after the last bin (e.g., long buffer) ----
         if add_terminal_layer:
             if layer_count == 0:
                 raise ValueError("No layers were generated; cannot append a terminal layer.")
-            x_left_extra = rights[-1]
-            last_width = rights[-1] - lefts[-1]
-            x_right_extra = terminal_right if terminal_right is not None else (x_left_extra + last_width)
-            if x_right_extra <= x_left_extra:
+            left_edge_extra = bin_right_edges[-1]
+            last_width = bin_right_edges[-1] - bin_left_edges[-1]
+            right_edge_extra = float(terminal_right) if terminal_right is not None else (left_edge_extra + last_width)
+            if right_edge_extra <= left_edge_extra:
                 raise ValueError("terminal_right must be > last right surface.")
 
-            #Convert terminal_conc (CSV units) -> g/cc
             terminal_conc_gcc = float(terminal_conc if terminal_conc is not None else 0.0) * conc_to_gcc
-
-            mix_extra, rho_extra = GetComponentFractions(
+            cell_mass_fractions_extra, combined_density_extra = GetComponentFractions(
                 concentration=terminal_conc_gcc,
                 fissilefracs=fissilefracs,
                 displacemediumfracs=displacemediumfracs,
@@ -739,37 +789,35 @@ def build_inputs_for_all_times(
                 mf_min=mf_min_print,
             )
 
-            txt = AddLayer(
-                txt,
-                layer_idx=last_idx + 1,
-                x_left=float(x_left_extra),
-                x_right=float(x_right_extra),
-                combined_mass_fracs=mix_extra,
-                combined_density=rho_extra,
+            text_working = AddLayer(
+                text_working,
+                layer_idx=last_layer_idx + 1,
+                x_left=float(left_edge_extra),
+                x_right=float(right_edge_extra),
+                combined_mass_fracs=cell_mass_fractions_extra,
+                combined_density=combined_density_extra,
                 lateral_surfaces=lateral_surfaces,
                 world_cell_num=world_cell_num,
                 row_cell_num=row_cell_num,
                 zaid_map=zaid_map,
                 mf_min_print=mf_min_print,
                 x_to_cm=x_to_cm_for_surfaces,
-                fissile_mass_fraction=(terminal_conc_gcc / rho_extra) if rho_extra > 0 else 0.0,
+                fissile_mass_fraction=(terminal_conc_gcc / combined_density_extra) if combined_density_extra > 0 else 0.0,
             )
             layer_count += 1
 
-        #Final tidy-ups on text
-        txt = re.sub(r"\n{3,}", "\n\n", txt)
-        txt = add_mt_after_mcards(txt, "H-H2O.40t  u-uo2.40t")
-        #Strip sentinel tags now that we are done inserting
-        txt = re.sub(r"(?m)^#(?:cellcardsend|surfacecardsend|matcardscardsend)#.*\n?", "", txt)
+        # ---- Final tidy-ups on the generated text ----
+        text_working = re.sub(r"\n{3,}", "\n\n", text_working)
+        text_working = add_mt_after_mcards(text_working, "H-H2O.40t  u-uo2.40t")
+        # Remove sentinels now that we are finished inserting blocks
+        text_working = re.sub(r"(?m)^#(?:cellcardsend|surfacecardsend|matcardscardsend)#.*\n?", "", text_working)
 
-        out_name = f"Slab_t{t_actual:.6f}s.i"
-        out_pairs.append((out_name, txt))
+        out_name = f"Slab_t{t_val:.6f}s.i"
+        outputs.append((out_name, text_working))
         if not quiet:
             print(f"[build]   wrote spec: {out_name} (layers={layer_count})")
 
-    return out_pairs
-
-
+    return outputs
 
 #Orchestration helpers
 
