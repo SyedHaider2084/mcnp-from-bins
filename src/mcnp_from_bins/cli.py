@@ -125,7 +125,7 @@ mcnp-from-bins gen-build \
 Note: Please use the MNCP Input Template provided for the tool to avoid any errors. 
 
 This file includes explicit comments explaining units(Note: I refer to cc as centimeter cube), modeling choices,
-and where/why conversions happen to avoid any unit errors. Note: For your parameters you can ensure they are all in g/cm or kg/m and put conversation factor to 1.0 everywhere.
+and where/why conversions happen to avoid any unit errors. Note: For your parameters you can ensure they are all in g/cm and put conversation factor to 1.0 everywhere.
 """
 
 
