@@ -78,7 +78,7 @@ ii. Optionally clips negatives and renormalizes the right-half integral to prese
 
 iii. Bins the domain with --bin-width, averages C(x) per bin, then computes for each layer:
 
-     • Combined material mass fractions and bulk density using the corrected host normalization and a linear displacement/porosity model.
+     • Combined material mass fractions and bulk density using the host normalization and a linear displacement/porosity model.
 
      • Prints m#### (negative weight fractions), cell line (with optional $fiss_areal: tag), and adds/updates the ROW cell.
 
