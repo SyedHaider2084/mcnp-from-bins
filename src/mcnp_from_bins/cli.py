@@ -819,7 +819,7 @@ def build_inputs_for_all_times(
 
         bin_conc_csv_units: List[float] = []
         for left_edge, right_edge in zip(bin_left_edges, bin_right_edges):
-            in_bin = (x_right_half >= left_edge) & (x_right_half < right_edge)
+            in_bin = (x_right_half >= left_edge) & (x_right_half <= right_edge)
             if not np.any(in_bin):
                 #fallback to nearest neighbor to the bin center
                 j = int(np.argmin(np.abs(x_right_half - 0.5 * (left_edge + right_edge))))
