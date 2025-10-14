@@ -6,7 +6,7 @@ Automate the workflow from **1-D diffusion profiles** of fissile material to **l
 
 ## ✨ What this tool does
 
-- **Generate** diffusion-style concentration fields \(C(x,t)\) on \([-L/2, +L/2]\) (Neumann ends; centered source).  
+- **Generate** diffusion-style concentration fields $C(x,t)$ on $[-L/2, +L/2]$ (Neumann ends; centered source).  
 - **Build** layered MCNP decks from any compatible concentration CSV via spatial binning and a displacement/porosity model.  
 - **One-shot** mode to generate and build in a single command for parameter sweeps.
 
@@ -31,9 +31,9 @@ pip install -e .
 
 ## 🧪 Physics model (short)
 
-We solve 1-D diffusion for an initially concentrated release on a **finite slab** with **zero flux** (Neumann) boundaries. A cosine-series solution yields \(C(x,t)\); only even modes survive for a centered source. The plume spreads with characteristic time \(\tau_2 = L^2/(4\pi^2 D_{\mathrm{eff}})\). Areal density \(\Sigma=\int C\,dx\) is conserved in time, while the shape of \(C(x,t)\) sets reactivity trends.
+We solve 1-D diffusion for an initially concentrated release on a **finite slab** with **zero flux** (Neumann) boundaries. A cosine-series solution yields $C(x,t)$; only even modes survive for a centered source. The plume spreads with characteristic time $\tau_2 = L^2/(4\pi^2 D_{\mathrm{eff}})$. Areal density $\Sigma=\int C\,dx$ is conserved in time, while the shape of $C(x,t)$ sets reactivity trends.
 
-**Why max \(C(t)\) (hotspot) not mean?** It’s robust to domain length/binning and directly comparable to a uniform slab’s single concentration parameter; it exposes the timing of the near-critical window.
+**Why max $C(t)$ (hotspot) not mean?** It’s robust to domain length/binning and directly comparable to a uniform slab’s single concentration parameter; it exposes the timing of the near-critical window.
 
 ---
 
@@ -77,7 +77,7 @@ Runs generator, then immediately layers into MCNP decks (handy for sweeps).
   - `displace-fracs.csv` (host, displaceable)  
   - `non-displace-fracs.csv` (host, non-displaceable)  
   Host pools are **jointly normalized** to represent the host partition; each pool is normalized internally across species.
-- **Concentration CSV:** Rectangular table with `time` column and numeric spatial headers (`X=<number>`); values are \(C(x,t)\). By default, the builder assumes symmetry and layers the **right half** (centered at \(x_0\)). Use `--no-center-is-x0` or `--x0-override` for asymmetric profiles.
+- **Concentration CSV:** Rectangular table with `time` column and numeric spatial headers (`X=<number>`); values are $C(x,t)$. By default, the builder assumes symmetry and layers the **right half** (centered at $x_0$). Use `--no-center-is-x0` or `--x0-override` for asymmetric profiles.
 
 ---
 
@@ -99,16 +99,16 @@ If your CSV is in SI: `--x-to-cm 100` (m→cm), `--conc-to-gcc 0.001` (kg/m³→
 
 ## 🔎 Validation & examples (from the report)
 
-- **Uniform-limit check (L ≈ 17 cm):** Diffusive solution tends to uniform \(C\to M/L\) at long times, reproducing \(k_{\text{eff}}\approx1\) at the tabulated \(\Sigma\) (100% HEU case).  
-- **Free-space vs finite slab (L = 100 cm):** RMS plume width from CSV tracks \(\sqrt{2D_{\mathrm{eff}}t}\) well within the time window; boundary effects remain a small correction.  
-- **Effective diffusivity sensitivity:** Max \(k_{\text{eff}}\) occurs months (high \(D_{\mathrm{eff}}\)) to Myr (low \(D_{\mathrm{eff}}\)) after release; the same rise-peak-fall moderation trajectory appears across cases.  
-- **Benchmarking vs uniform slabs:** At equal \(\Sigma\), plume and uniform cases achieve comparable peak \(k_{\text{eff}}\) across 100%, 5%, 1.9% enrichments, with plume peaks shifted in concentration due to leakage from spatial gradients.
+- **Uniform-limit check (L ≈ 17 cm):** Diffusive solution tends to uniform $C\to M/L$ at long times, reproducing $k_{\text{eff}}\approx1$ at the tabulated $\Sigma$ (100% HEU case).  
+- **Free-space vs finite slab (L = 100 cm):** RMS plume width from CSV tracks $\sqrt{2D_{\mathrm{eff}}t}$ well within the time window; boundary effects remain a small correction.  
+- **Effective diffusivity sensitivity:** Max $k_{\text{eff}}$ occurs months (high $D_{\mathrm{eff}}$) to Myr (low $D_{\mathrm{eff}}$) after release; the same rise-peak-fall moderation trajectory appears across cases.  
+- **Benchmarking vs uniform slabs:** At equal $\Sigma$, plume and uniform cases achieve comparable peak $k_{\text{eff}}$ across 100%, 5%, 1.9% enrichments, with plume peaks shifted in concentration due to leakage from spatial gradients.
 
 ---
 
 ## 🧭 Typical settings (from study)
 
-- **Median** \(D_{\mathrm{eff}}\) example: \(1.77\times10^{-9}\,\text{cm}^2/\text{s}\); `L=100 cm`, `Tmax≈1×10^11 s` (≈3.2 kyr), `M-terms=500`. Tune `k` around the expected peak window per enrichment and \(\Sigma\).  
+- **Median** $D_{\mathrm{eff}}$ example: $1.77\times10^{-9}\,\text{cm}^2/\text{s}$; `L=100 cm`, `Tmax≈1×10^11 s` (≈3.2 kyr), `M-terms=500`. Tune `k` around the expected peak window per enrichment and $\Sigma$.  
 - **Printing threshold:** `--mf-min 1e-12` to suppress machine noise while preserving mass balance. Keep `--clip-neg --renormalize` on.
 
 ---
@@ -147,7 +147,7 @@ mcnp-from-bins/
 
 ## 🔬 Reproducible study notes
 
-The accompanying report documents parameter choices (areal density benchmarks, diffusivity derivations), slab length justification, validation against uniform benchmarks, enrichment sweeps (100%, 5%, 1.9%), and moderation-driven interpretation of \(k_{\text{eff}}(t)\). Use it to justify scenario design and to cite equivalence between diffusive and uniform slabs at critical \(\Sigma\).
+The accompanying report documents parameter choices (areal density benchmarks, diffusivity derivations), slab length justification, validation against uniform benchmarks, enrichment sweeps (100%, 5%, 1.9%), and moderation-driven interpretation of $k_{\text{eff}}(t)$. Use it to justify scenario design and to cite equivalence between diffusive and uniform slabs at critical $\Sigma$.
 
 ---
 
