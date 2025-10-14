@@ -181,3 +181,12 @@ mcnp-from-bins gen-csv   --L 100 --De 1.77e-9 --M 0.53   --Nx 200 --Nt 50 --Tmax
 # 2) Build layered MCNP decks
 mcnp-from-bins build   --csv out/conc.csv   --template templates/TemplateFileInfSlabNRVB.txt   --zaid-map inputs/NRVB_zaid_map.csv   --fissile-fracs inputs/U_enriched_fissile_fracs.csv   --displace-fracs inputs/nrvb_displace.csv   --non-displace-fracs inputs/nrvb_non_displace.csv   --outdir decks/ --zip-name decks.zip   --bin-width 0.5 --mf-min 1e-12   --media-density 1.701 --fissile-density 10.97 --media-porosity 0.5   --clip-neg --renormalize --add_terminal_layer --terminal_right 105.0 --terminal_conc 0.0
 ```
+
+
+## Intellectual Property & Use
+
+© 2025 Syed Muhammad Shahzaib Haider. All rights reserved.
+
+This repository and its contents (code, scripts, documentation, figures, and generated MCNP decks) are provided for portfolio/research review only. **No license is granted** to use, copy, modify, merge, publish, distribute, sublicense, or sell any part of this work without prior **written permission** from the author.
+
+**Attribution & third-party context:** Certain templates, parameters, and validation procedures reflect work carried out in collaboration with **EGIS UK/ Galson Sciences** in a nuclear criticality context. Those materials and any derivative insights remain subject to contractual and institutional IP restrictions and **are not authorized for reuse**. MCNP is a trademark of Los Alamos National Laboratory; users are responsible for complying with all third-party licenses and export controls.
