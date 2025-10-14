@@ -147,7 +147,7 @@ mcnp-from-bins/
 
 ## 🔬 Reproducible study notes
 
-The accompanying report documents parameter choices (areal density benchmarks, diffusivity derivations), slab length justification, validation against uniform benchmarks, enrichment sweeps (100%, 5%, 1.9%), and moderation-driven interpretation of $k_{\text{eff}}(t)$. Use it to justify scenario design and to cite equivalence between diffusive and uniform slabs at critical $\Sigma$.
+The accompanying report documents (could be requested for reading) parameter choices (areal density benchmarks, diffusivity derivations), slab length justification, validation against uniform benchmarks, enrichment sweeps (100%, 5%, 1.9%), and moderation-driven interpretation of $k_{\text{eff}}(t)$. Use it to justify scenario design and to cite equivalence between diffusive and uniform slabs at critical $\Sigma$.
 
 ---
 
