@@ -10,7 +10,7 @@ Automate the workflow from **1-D diffusion profiles** of fissile material to **l
 - **Build** layered MCNP decks from any compatible concentration CSV via spatial binning and a displacement/porosity model.  
 - **One-shot** mode to generate and build in a single command for parameter sweeps.
 
-**Why:** Many industry assessments assume **uniform slabs**; this tool models **diffusive plumes** (spatial gradients) so you can compare plume-based reactivity against uniform benchmarks at fixed **areal density** \(\Sigma\).
+**Why:** Many industry assessments assume **uniform slabs**; this tool models **diffusive plumes** (spatial gradients) so you can compare plume-based reactivity against uniform benchmarks at fixed **areal density**.
 
 ---
 
