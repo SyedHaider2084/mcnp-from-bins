@@ -167,8 +167,8 @@ Choose and add a LICENSE (e.g., MIT/BSD-3) appropriate to your institution’s p
 
 If you use this tool or reproduce figures/tables, please cite:
 
-- Haider, S. *Modelling diffusive profiles of fissile material in NRVB* (tech report, 2025).  
-- *MNCP-from-Bins Tool User Guide* (v1, draft).
+- Haider, S. *Modelling diffusive profiles of fissile material in NRVB* (Technical Report, Produced for EGIs UK, 2025).  
+- *MNCP-from-Bins Tool User Guide* (Produced for EGIs UK, 2025).
 
 ---
 
