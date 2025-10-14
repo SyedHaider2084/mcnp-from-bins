@@ -1,0 +1,27 @@
+Copyright (c) 2025 Syed Muhammad Shahzaib Haider
+All rights reserved.
+
+NO LICENSE IS GRANTED.
+
+This repository and its contents (including but not limited to source code, scripts,
+generated data/decks, documentation, figures, and configuration/templates) are provided
+for evaluation and recruitment review purposes only. You may not use, copy, modify,
+merge, publish, distribute, sublicense, or sell any portion of this work without the
+prior written permission of the copyright holder.
+
+Any permitted viewing of this repository does not transfer any rights. All intellectual
+property rights are expressly reserved by the copyright holder.
+
+DISCLAIMER. THIS SOFTWARE AND DOCUMENTATION ARE PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NON-INFRINGEMENT. IN NO EVENT
+SHALL THE AUTHOR OR COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+THIRD-PARTY REFERENCES. MCNP is a trademark of Los Alamos National Laboratory.
+Any third-party materials referenced remain the property of their respective owners and
+are subject to their own licenses or restrictions. Nothing in this notice grants rights
+to such third-party materials.
+
+SPDX-License-Identifier: LicenseRef-All-Rights-Reserved
