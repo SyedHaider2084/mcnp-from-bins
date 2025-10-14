@@ -33,8 +33,7 @@ pip install -e .
 
 We solve 1-D diffusion for an initially concentrated release on a **finite slab** with **zero flux** (Neumann) boundaries. A cosine-series solution yields  
 $$
-C(x,t) = a_0 \;+\; \sum_{n=1}^{\infty} a_n \,\cos\!\left(\frac{2\pi n}{L}\,x\right)\,
-\exp\!\left(-D_{\mathrm{eff}}\left(\frac{2\pi n}{L}\right)^2 t\right).
+C(x,t) 
 $$
 ; only even modes survive for a centered source. The plume spreads with characteristic time $\tau_2 = L^2/(4\pi^2 D_{\mathrm{eff}})$. Areal density $\Sigma=\int C\,dx$ is conserved in time, while the shape of $C(x,t)$ sets reactivity trends.
 
