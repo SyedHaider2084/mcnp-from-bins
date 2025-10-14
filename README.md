@@ -31,11 +31,7 @@ pip install -e .
 
 ## 🧪 Physics model (short)
 
-We solve 1-D diffusion for an initially concentrated release on a **finite slab** with **zero flux** (Neumann) boundaries. A cosine-series solution yields  
-$$
-C(x,t) 
-$$
-; only even modes survive for a centered source. The plume spreads with characteristic time $\tau_2 = L^2/(4\pi^2 D_{\mathrm{eff}})$. Areal density $\Sigma=\int C\,dx$ is conserved in time, while the shape of $C(x,t)$ sets reactivity trends.
+We solve 1-D diffusion for an initially concentrated release on a **finite slab** with **zero flux** (Neumann) boundaries. A cosine-series solution yields C(x,t) (Derivation and Solution of the PDE and the resulting C(x,t) could be requested) ; only even modes survive for a centered source. The plume spreads with characteristic time $\tau_2 = L^2/(4\pi^2 D_{\mathrm{eff}})$. Areal density $\Sigma=\int C\,dx$ is conserved in time, while the shape of $C(x,t)$ sets reactivity trends.
 
 **Why max $C(t)$ (hotspot) not mean?** It’s robust to domain length/binning and directly comparable to a uniform slab’s single concentration parameter; it exposes the timing of the near-critical window.
 
